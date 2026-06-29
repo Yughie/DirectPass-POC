@@ -104,6 +104,14 @@
       "last_verified_at": "2026-06-29T09:59:57.493144+00:00"
     },
     {
+      "id": "F12_HOTFIX",
+      "title": "Fix OAuth Client ID Redirect Port Alignment",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Modify the authorization URL factory to use `http://localhost:1455/auth/callback` as the mandatory `redirect_uri` for the Codex Client ID, and establish a lightweight listener on port 1455 to process the returning exchange payload.",
+      "last_verified_at": "2026-06-29T10:31:02.577564+00:00"
+    },
+    {
       "id": "F13",
       "title": "Wire Chatbox Interface to Live Streaming Endpoint",
       "status": "completed",

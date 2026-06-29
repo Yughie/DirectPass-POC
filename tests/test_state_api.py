@@ -46,6 +46,10 @@ class StateApiTest(unittest.TestCase):
             self.assertIn("client_id=client-123", location)
             self.assertIn("code_challenge_method=S256", location)
             query = app_module.parse.parse_qs(app_module.parse.urlparse(location).query)
+            self.assertEqual(
+                query["redirect_uri"][0],
+                "http://localhost:1455/auth/callback",
+            )
             state = query["state"][0]
             verifier = store.consume_pkce_verifier(state)
             self.assertGreaterEqual(len(verifier), 43)
@@ -84,12 +88,25 @@ class StateApiTest(unittest.TestCase):
             self.assertEqual(response.status_code, 303)
             self.assertEqual(captured["code"], "code-1")
             self.assertEqual(captured["code_verifier"], "A" * 64)
+            self.assertEqual(
+                captured["redirect_uri"],
+                "http://localhost:1455/auth/callback",
+            )
             stored = store.get_token_record("user-123")
             self.assertIsNotNone(stored)
             assert stored is not None
             self.assertEqual(stored.access_token, "access-1")
             self.assertEqual(stored.refresh_token, "refresh-1")
             self.assertEqual(stored.scopes, ("openid", "profile"))
+
+    def test_auth_callback_listener_processes_callback_on_root_path(self) -> None:
+        with patch.object(app_module, "api_auth_callback") as callback:
+            callback.return_value = "redirected"
+
+            response = app_module.auth_callback_listener(code="code-1", state="state-1")
+
+        self.assertEqual(response, "redirected")
+        callback.assert_called_once_with(code="code-1", state="state-1")
 
     def test_api_chat_stream_compacts_messages_and_proxies_sse_events(self) -> None:
         class FakeChatClient:
@@ -126,7 +143,10 @@ class StateApiTest(unittest.TestCase):
                     ],
                 }
             )
-            lines = list(response.body_iterator)
+            if hasattr(response.body_iterator, "__aiter__"):
+                lines = asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                lines = list(response.body_iterator)
 
         self.assertEqual(response.media_type, "text/event-stream")
         self.assertEqual(client.calls[0]["subject"], "user-123")
@@ -173,6 +193,10 @@ class FakeWebSocket:
         self.sent.append(data)
         if len(self.sent) >= self.stop_after:
             raise app_module.WebSocketDisconnect()
+
+
+async def collect_async_lines(iterator) -> list[str]:
+    return [line async for line in iterator]
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ class DevCommandTest(unittest.TestCase):
 
         self.assertIn("PYTHONPATH=src $(PYTHON) -m uvicorn", makefile)
         self.assertIn("--host 127.0.0.1 --port 8000", makefile)
+        self.assertIn("agent_harness.app:auth_listener_app", makefile)
+        self.assertIn("--host 127.0.0.1 --port 1455", makefile)
         self.assertIn("cd frontend && VITE_API_ORIGIN=http://127.0.0.1:8000", makefile)
         self.assertIn("npm run dev -- --port 5173", makefile)
         self.assertIn("wait", makefile)
@@ -22,6 +24,9 @@ class DevCommandTest(unittest.TestCase):
         self.assertIn('set "VITE_API_ORIGIN=http://127.0.0.1:8000"', make_bat)
         self.assertIn('start "DirectPass Backend"', make_bat)
         self.assertIn("--host 127.0.0.1 --port 8000", make_bat)
+        self.assertIn('start "DirectPass Auth Listener"', make_bat)
+        self.assertIn("agent_harness.app:auth_listener_app", make_bat)
+        self.assertIn("--host 127.0.0.1 --port 1455", make_bat)
         self.assertIn('start "DirectPass Frontend"', make_bat)
         self.assertIn("cd /d frontend", make_bat)
         self.assertIn("set VITE_API_ORIGIN=http://127.0.0.1:8000", make_bat)

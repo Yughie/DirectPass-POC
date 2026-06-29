@@ -94,7 +94,7 @@ SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 TOKEN_STORE = ROOT / ".agents" / "state" / "auth_tokens.json"
 DEFAULT_AUTHORIZATION_URL = "https://auth.openai.com/oauth/authorize"
 DEFAULT_TOKEN_URL = "https://auth.openai.com/oauth/token"
-DEFAULT_REDIRECT_URI = "http://127.0.0.1:8000/api/auth/callback"
+DEFAULT_REDIRECT_URI = "http://localhost:1455/auth/callback"
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
 DEFAULT_CHAT_SUBJECT = "chatgpt-user"
@@ -110,6 +110,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+auth_listener_app = FastAPI(title="DirectPass Auth Callback Listener", version="0.1.0")
 token_store = FilePkceTokenStore(TOKEN_STORE)
 chat_network_client = DirectPassNetworkClient(
     store=token_store,
@@ -157,7 +158,7 @@ def auth_settings() -> dict[str, str]:
         ),
         "token_url": os.environ.get("DIRECTPASS_TOKEN_URL", DEFAULT_TOKEN_URL),
         "client_id": os.environ.get("DIRECTPASS_CLIENT_ID", "directpass-local-client"),
-        "redirect_uri": os.environ.get("DIRECTPASS_REDIRECT_URI", DEFAULT_REDIRECT_URI),
+        "redirect_uri": DEFAULT_REDIRECT_URI,
         "frontend_url": os.environ.get("DIRECTPASS_FRONTEND_URL", DEFAULT_FRONTEND_URL),
     }
 
@@ -340,6 +341,11 @@ def api_auth_callback(code: str, state: str) -> RedirectResponse:
         scopes=token_scopes(payload),
     )
     return RedirectResponse(settings["frontend_url"], status_code=303)
+
+
+@auth_listener_app.get("/auth/callback")
+def auth_callback_listener(code: str, state: str) -> RedirectResponse:
+    return api_auth_callback(code=code, state=state)
 
 
 @app.post("/api/chat/stream")

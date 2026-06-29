@@ -29,8 +29,10 @@ exit /b %errorlevel%
 set "PYTHONPATH=src;%PYTHONPATH%"
 set "VITE_API_ORIGIN=http://127.0.0.1:8000"
 start "DirectPass Backend" cmd /k ""%PYTHON%" -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000"
+start "DirectPass Auth Listener" cmd /k ""%PYTHON%" -m uvicorn agent_harness.app:auth_listener_app --reload --host 127.0.0.1 --port 1455"
 start "DirectPass Frontend" cmd /k "cd /d frontend && set VITE_API_ORIGIN=http://127.0.0.1:8000&& npm run dev -- --port 5173"
 echo Backend: http://127.0.0.1:8000
+echo Auth Listener: http://localhost:1455
 echo Frontend: http://127.0.0.1:5173
 exit /b 0
 
