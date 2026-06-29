@@ -2,127 +2,170 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-const initialState = {
-  active_task_id: null,
-  verified_completion_rate: 0,
-  tasks: [],
-};
-
 const apiOrigin = import.meta.env.VITE_API_ORIGIN || "http://127.0.0.1:8000";
 const streamOrigin = apiOrigin.replace(/^http/, "ws");
 
+const initialMessages = [
+  {
+    id: "system-ready",
+    role: "assistant",
+    content: "Ready for a live DirectPass request.",
+  },
+];
+
 function App() {
-  const [session, setSession] = useState(initialState);
-  const [logs, setLogs] = useState([]);
-  const completedTasks = useMemo(
-    () => session.tasks.filter((task) => task.status === "completed"),
-    [session.tasks],
+  const [view, setView] = useState(initialView);
+  const [messages, setMessages] = useState(initialMessages);
+  const [draft, setDraft] = useState("");
+  const [streamStatus, setStreamStatus] = useState("idle");
+
+  const latestAssistantText = useMemo(
+    () =>
+      messages
+        .filter((message) => message.role === "assistant")
+        .map((message) => message.content)
+        .join("\n\n"),
+    [messages],
   );
-  const vcr = Math.round((session.verified_completion_rate || 0) * 100);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function loadState() {
-      const response = await fetch(`${apiOrigin}/api/state`);
-      if (!response.ok) {
-        throw new Error(`state request failed: ${response.status}`);
-      }
-      const payload = await response.json();
-      if (!cancelled) {
-        setSession(payload);
-      }
+    if (view !== "chat") {
+      return undefined;
     }
 
-    loadState().catch((error) => {
-      setLogs((current) => appendLog(current, error.message, "error"));
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     const socket = new WebSocket(`${streamOrigin}/api/stream`);
-
+    socket.onopen = () => setStreamStatus("connected");
     socket.onmessage = (event) => {
       const payload = JSON.parse(event.data);
-      const message = formatMetric(payload);
-      setLogs((current) => appendLog(current, message, payload.status || payload.event));
+      const text = extractAssistantText(payload);
+      if (text) {
+        setMessages((current) => appendAssistantDelta(current, text));
+      }
     };
-    socket.onerror = () => {
-      setLogs((current) => appendLog(current, "stream connection interrupted", "error"));
-    };
+    socket.onerror = () => setStreamStatus("interrupted");
+    socket.onclose = () => setStreamStatus((current) => (current === "interrupted" ? current : "closed"));
 
     return () => socket.close();
-  }, []);
+  }, [view]);
+
+  function beginPkceFlow() {
+    window.location.assign(`${apiOrigin}/api/auth/start`);
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    const prompt = draft.trim();
+    if (!prompt) {
+      return;
+    }
+    setMessages((current) => [
+      ...current,
+      {
+        id: `user-${Date.now()}`,
+        role: "user",
+        content: prompt,
+      },
+    ]);
+    setDraft("");
+    setStreamStatus("waiting");
+  }
+
+  if (view === "login") {
+    return (
+      <main className="app-shell login-view">
+        <section className="login-panel" aria-label="Login Screen">
+          <p className="eyebrow">DirectPass</p>
+          <h1>Connect ChatGPT</h1>
+          <button className="primary-action" type="button" onClick={beginPkceFlow}>
+            Connect ChatGPT Account
+          </button>
+          <button className="secondary-action" type="button" onClick={() => setView("chat")}>
+            Open chatbox
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
-    <main className="dashboard">
-      <section className="status-band">
-        <div>
-          <p className="eyebrow">DirectPass automation</p>
-          <h1>Harness status board</h1>
-        </div>
-        <div className="vcr-meter" aria-label={`Verified completion rate ${vcr}%`}>
-          <strong>{vcr}%</strong>
-          <span>VCR</span>
-        </div>
-      </section>
+    <main className="app-shell chat-view">
+      <section className="chat-layout" aria-label="Chatbox View">
+        <header className="chat-header">
+          <div>
+            <p className="eyebrow">DirectPass</p>
+            <h1>Chatbox</h1>
+          </div>
+          <span className={`stream-pill ${streamStatus}`}>{streamStatus}</span>
+        </header>
 
-      <section className="progress-band" aria-label="Feature completion progress">
-        <div className="progress-header">
-          <span>{completedTasks.length} complete</span>
-          <span>{session.tasks.length} total</span>
-        </div>
-        <div className="progress-track">
-          <div className="progress-fill" style={{ width: `${vcr}%` }} />
-        </div>
-        <div className="task-grid">
-          {session.tasks.map((task) => (
-            <article className={`task-tile ${task.status}`} key={`${task.id}-${task.title}`}>
-              <span>{task.id}</span>
-              <strong>{task.title}</strong>
-              <small>{task.status}</small>
+        <section className="transcript" aria-label="Streaming text panel">
+          {messages.map((message) => (
+            <article className={`message ${message.role}`} key={message.id}>
+              <span>{message.role}</span>
+              <p>{message.content}</p>
             </article>
           ))}
-        </div>
-      </section>
+        </section>
 
-      <section className="stream-band" aria-label="Automation runner stdout stream">
-        <div className="stream-header">
-          <h2>Runner stream</h2>
-          <span>{session.active_task_id || "complete"}</span>
-        </div>
-        <ol className="log-list">
-          {logs.map((log) => (
-            <li className={log.kind} key={log.id}>
-              <time>{log.time}</time>
-              <span>{log.message}</span>
-            </li>
-          ))}
-        </ol>
+        <aside className="assistant-panel" aria-label="Live assistant response">
+          <h2>Assistant stream</h2>
+          <pre>{latestAssistantText}</pre>
+        </aside>
+
+        <form className="composer" onSubmit={handleSubmit}>
+          <label htmlFor="chat-input">Message</label>
+          <textarea
+            id="chat-input"
+            rows="3"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button className="primary-action" type="submit">
+            Send
+          </button>
+        </form>
       </section>
     </main>
   );
 }
 
-function appendLog(logs, message, kind) {
-  const next = {
-    id: `${Date.now()}-${logs.length}`,
-    time: new Date().toLocaleTimeString(),
-    message,
-    kind,
-  };
-  return [...logs.slice(-49), next];
+function initialView() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("view") === "chat" || params.get("connected") === "1" ? "chat" : "login";
 }
 
-function formatMetric(metric) {
-  if (metric.event === "connected") {
-    return `connected to ${metric.active_task_id || "idle"} stream`;
+function extractAssistantText(payload) {
+  if (typeof payload.delta === "string") {
+    return payload.delta;
   }
-  return [metric.tool, metric.status, metric.message].filter(Boolean).join(" | ");
+  if (typeof payload.text === "string") {
+    return payload.text;
+  }
+  if (payload.event === "connected") {
+    return "Stream connected.";
+  }
+  return "";
+}
+
+function appendAssistantDelta(messages, text) {
+  const last = messages[messages.length - 1];
+  if (last?.role === "assistant") {
+    return [
+      ...messages.slice(0, -1),
+      {
+        ...last,
+        content: `${last.content}${last.content.endsWith(".") ? " " : ""}${text}`,
+      },
+    ];
+  }
+  return [
+    ...messages,
+    {
+      id: `assistant-${Date.now()}`,
+      role: "assistant",
+      content: text,
+    },
+  ];
 }
 
 createRoot(document.getElementById("root")).render(<App />);

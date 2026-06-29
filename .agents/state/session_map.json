@@ -1,6 +1,6 @@
 {
-  "active_task_id": "F11",
-  "verified_completion_rate": 0.9167,
+  "active_task_id": null,
+  "verified_completion_rate": 1.0,
   "tasks": [
     {
       "id": "F01",
@@ -90,9 +90,10 @@
     {
       "id": "F11",
       "title": "Design Login Screen and Chatbox View",
-      "status": "activated",
+      "status": "completed",
       "verification_command": "make check",
-      "requirements": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses."
+      "requirements": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses.",
+      "last_verified_at": "2026-06-29T09:48:11.174740+00:00"
     }
   ]
 }
