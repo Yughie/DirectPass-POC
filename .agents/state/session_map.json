@@ -1,6 +1,6 @@
 {
-  "active_task_id": "F03",
-  "verified_completion_rate": 0.6667,
+  "active_task_id": "F04",
+  "verified_completion_rate": 0.75,
   "tasks": [
     {
       "id": "F01",
@@ -19,8 +19,16 @@
     {
       "id": "F03",
       "title": "Build Context Compactor Engine",
+      "status": "completed",
+      "verification_command": "make test",
+      "last_verified_at": "2026-06-29T07:31:22.540214+00:00"
+    },
+    {
+      "id": "F04",
+      "title": "Implement Automatic Token Refresh Loop",
       "status": "activated",
       "verification_command": "make test",
+      "requirements": "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage.",
       "last_verified_at": null
     }
   ]

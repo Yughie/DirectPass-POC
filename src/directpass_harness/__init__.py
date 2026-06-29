@@ -8,6 +8,11 @@ from directpass_harness.auth_stream import (
     JsonRpcRequest,
     StaticTokenVerifier,
 )
+from directpass_harness.context_compactor import (
+    CompactionResult,
+    ContextCompactor,
+    ContextMessage,
+)
 from directpass_harness.pkce_storage import (
     FilePkceTokenStore,
     PkceRecord,
@@ -21,6 +26,9 @@ __all__ = [
     "AuthContext",
     "AuthStream",
     "BearerTokenVerifier",
+    "CompactionResult",
+    "ContextCompactor",
+    "ContextMessage",
     "FilePkceTokenStore",
     "JsonRpcError",
     "JsonRpcRequest",
