@@ -141,14 +141,49 @@ class StateApiTest(unittest.TestCase):
             self.assertEqual(stored.refresh_token, "refresh-1")
             self.assertEqual(stored.scopes, ("openid", "profile"))
 
-    def test_auth_callback_listener_processes_callback_on_root_path(self) -> None:
-        with patch.object(app_module, "api_auth_callback") as callback:
-            callback.return_value = "redirected"
+    def test_auth_callback_listener_exchanges_token_and_returns_close_script(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
+            record = store.create_pkce_record(
+                state="state-1",
+                redirect_uri="http://localhost:1455/auth/callback",
+                scopes=["openid"],
+                code_verifier="B" * 64,
+            )
+            captured = {}
 
-            response = app_module.auth_callback_listener(code="code-1", state="state-1")
+            def exchange(**kwargs):
+                captured.update(kwargs)
+                return {
+                    "sub": "user-123",
+                    "access_token": "access-1",
+                    "refresh_token": "refresh-1",
+                    "expires_in": 120,
+                    "token_type": "Bearer",
+                    "scope": "openid profile",
+                }
 
-        self.assertEqual(response, "redirected")
-        callback.assert_called_once_with(code="code-1", state="state-1")
+            original_store = app_module.token_store
+            original_exchange = app_module.auth_code_exchanger
+            app_module.token_store = store
+            app_module.auth_code_exchanger = exchange
+            self.addCleanup(setattr, app_module, "token_store", original_store)
+            self.addCleanup(setattr, app_module, "auth_code_exchanger", original_exchange)
+
+            response = app_module.auth_callback_listener(code="code-1", state=record.state)
+
+            self.assertEqual(response.status_code, 200)
+            body = response.body.decode("utf-8")
+            self.assertIn("window.opener.location.assign", body)
+            self.assertIn("window.close()", body)
+            self.assertIn("window.location.replace", body)
+            self.assertEqual(captured["code"], "code-1")
+            self.assertEqual(captured["code_verifier"], "B" * 64)
+            self.assertEqual(captured["redirect_uri"], "http://localhost:1455/auth/callback")
+            stored = store.get_token_record("user-123")
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertEqual(stored.access_token, "access-1")
 
     def test_api_chat_stream_compacts_messages_and_proxies_sse_events(self) -> None:
         class FakeChatClient:

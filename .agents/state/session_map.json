@@ -112,6 +112,14 @@
       "last_verified_at": "2026-06-29T10:31:02.577564+00:00"
     },
     {
+      "id": "F12_LISTENER",
+      "title": "Spin up Port 1455 Interceptor",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Create a temporary or native server route listening on port 1455 at `/auth/callback` to catch OpenAI's code query parameter, exchange it for tokens, save them to storage, and return a clean HTML script that auto-closes the window and refreshes the main UI.",
+      "last_verified_at": "2026-06-29T10:50:51.193667+00:00"
+    },
+    {
       "id": "F13",
       "title": "Wire Chatbox Interface to Live Streaming Endpoint",
       "status": "completed",

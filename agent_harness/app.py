@@ -20,6 +20,7 @@ for import_path in (ROOT, SRC):
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
     from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import HTMLResponse
     from fastapi.responses import RedirectResponse
     from fastapi.responses import StreamingResponse
 except ModuleNotFoundError:
@@ -41,6 +42,17 @@ except ModuleNotFoundError:
             self.url = url
             self.status_code = status_code
             self.headers = {"location": url}
+
+    class HTMLResponse:
+        def __init__(
+            self,
+            content: str,
+            status_code: int = 200,
+            media_type: str = "text/html",
+        ) -> None:
+            self.body = content.encode("utf-8")
+            self.status_code = status_code
+            self.media_type = media_type
 
     class StreamingResponse:
         def __init__(
@@ -290,6 +302,38 @@ def chat_stream_lines(payload: dict[str, Any]) -> Any:
         yield from sse_response_lines(error)
 
 
+def auth_completion_html(target_url: str, *, error: str | None = None) -> str:
+    payload = {
+        "targetUrl": target_url,
+        "error": error,
+    }
+    serialized = json.dumps(payload, separators=(",", ":"))
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DirectPass Connected</title>
+</head>
+<body>
+  <p>Authentication complete. You can close this window.</p>
+  <script>
+    const result = {serialized};
+    const url = new URL(result.targetUrl);
+    if (result.error) {{
+      url.searchParams.set("auth_error", result.error);
+    }} else {{
+      url.searchParams.set("connected", "1");
+    }}
+    if (window.opener && !window.opener.closed) {{
+      window.opener.location.assign(url.toString());
+    }}
+    window.close();
+    window.location.replace(url.toString());
+  </script>
+</body>
+</html>"""
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -343,8 +387,17 @@ def api_auth_callback(code: str, state: str) -> RedirectResponse:
 
 
 @auth_listener_app.get("/auth/callback")
-def auth_callback_listener(code: str, state: str) -> RedirectResponse:
-    return api_auth_callback(code=code, state=state)
+def auth_callback_listener(code: str, state: str) -> HTMLResponse:
+    response = api_auth_callback(code=code, state=state)
+    target_url = response.headers["location"]
+    parsed = parse.urlparse(target_url)
+    query = parse.parse_qs(parsed.query)
+    error = query.get("auth_error", [None])[0]
+    status_code = 200 if response.status_code < 400 and error is None else 400
+    return HTMLResponse(
+        auth_completion_html(auth_settings()["frontend_url"], error=error),
+        status_code=status_code,
+    )
 
 
 @app.post("/api/chat/stream")
