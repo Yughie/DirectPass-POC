@@ -144,15 +144,13 @@ class FilePkceTokenStore:
         self._write(data)
         return record
 
-    def get_token_record(self, subject: str) -> TokenRecord | None:
+    def get_token_record(self, subject: str, *, include_expired: bool = False) -> TokenRecord | None:
         data = self._read()
         payload = data["tokens"].get(subject)
         if payload is None:
             return None
         record = _token_from_json(payload)
-        if record.expires_at <= self._clock():
-            del data["tokens"][subject]
-            self._write(data)
+        if record.expires_at <= self._clock() and not include_expired:
             return None
         return record
 

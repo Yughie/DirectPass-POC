@@ -93,6 +93,20 @@ class PkceStorageTest(unittest.TestCase):
 
         self.assertIsNone(self.store.get_token_record("user-123"))
 
+    def test_expired_token_can_be_loaded_for_refresh(self) -> None:
+        self.store.save_token_record(
+            subject="user-123",
+            access_token="access",
+            expires_in_seconds=1,
+        )
+        self.clock.advance(2)
+
+        record = self.store.get_token_record("user-123", include_expired=True)
+
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertEqual(record.access_token, "access")
+
     def test_purge_expired_removes_pkce_and_token_records(self) -> None:
         self.store.create_pkce_record(
             state="old",

@@ -24,6 +24,12 @@ from directpass_harness.mcp_tools import (
     ToolValidationError,
     extract_tool_call_proposals,
 )
+from directpass_harness.network_layer import (
+    DirectPassNetworkClient,
+    DirectPassNetworkError,
+    NetworkTokenStore,
+    normalize_user_payload,
+)
 from directpass_harness.pkce_storage import (
     FilePkceTokenStore,
     PkceRecord,
@@ -48,10 +54,13 @@ __all__ = [
     "CompactionResult",
     "ContextCompactor",
     "ContextMessage",
+    "DirectPassNetworkClient",
+    "DirectPassNetworkError",
     "FilePkceTokenStore",
     "JsonRpcError",
     "JsonRpcRequest",
     "NativeMcpToolLoop",
+    "NetworkTokenStore",
     "PkceRecord",
     "PkceStorageError",
     "RefreshedToken",
@@ -67,5 +76,6 @@ __all__ = [
     "code_challenge_s256",
     "extract_tool_call_proposals",
     "generate_code_verifier",
+    "normalize_user_payload",
     "parse_sse_lines",
 ]

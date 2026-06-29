@@ -1,6 +1,6 @@
 {
-  "active_task_id": null,
-  "verified_completion_rate": 1.0,
+  "active_task_id": "F11",
+  "verified_completion_rate": 0.9167,
   "tasks": [
     {
       "id": "F01",
@@ -78,6 +78,21 @@
       "verification_command": "make check",
       "requirements": "Inspect the React application console logs for runtime JavaScript crashes, ensure backend endpoints include active CORS allowance middleware, and resolve the rendering block.",
       "last_verified_at": "2026-06-29T09:33:30.847106+00:00"
+    },
+    {
+      "id": "F10",
+      "title": "Build Live OpenAI Authentication and Stream Client",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Wire the backend `pkce_storage.py` and the `chatgpt.com/backend-api` SSE streaming client into a unified network layer that handles actual user requests.",
+      "last_verified_at": "2026-06-29T09:42:16.565398+00:00"
+    },
+    {
+      "id": "F11",
+      "title": "Design Login Screen and Chatbox View",
+      "status": "activated",
+      "verification_command": "make check",
+      "requirements": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses."
     }
   ]
 }
