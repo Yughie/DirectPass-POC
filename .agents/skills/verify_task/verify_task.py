@@ -5,50 +5,21 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from task_state import (
+    complete_active_task,
+    find_task_entry,
+    load_session,
+    load_task,
+    utc_now,
+    validate_scheduler,
+    write_session,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
-SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 FEEDBACK_DIR = ROOT / ".agents" / "feedback"
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def load_session() -> dict[str, Any]:
-    return json.loads(SESSION_MAP.read_text(encoding="utf-8"))
-
-
-def save_session(session: dict[str, Any]) -> None:
-    SESSION_MAP.write_text(json.dumps(session, indent=2) + "\n", encoding="utf-8")
-
-
-def find_task(session: dict[str, Any], task_id: str) -> dict[str, Any]:
-    for task in session["tasks"]:
-        if task["id"] == task_id:
-            return task
-    raise ValueError(f"Unknown task id: {task_id}")
-
-
-def completion_rate(session: dict[str, Any]) -> float:
-    tasks = session["tasks"]
-    if not tasks:
-        return 0.0
-    completed = sum(1 for task in tasks if task["status"] == "completed")
-    return round(completed / len(tasks), 4)
-
-
-def activate_next_pending(session: dict[str, Any]) -> None:
-    for task in session["tasks"]:
-        if task["status"] == "pending":
-            task["status"] = "activated"
-            session["active_task_id"] = task["id"]
-            return
-    session["active_task_id"] = None
 
 
 def write_failure(task: dict[str, Any], result: subprocess.CompletedProcess[str]) -> Path:
@@ -85,14 +56,20 @@ def write_failure(task: dict[str, Any], result: subprocess.CompletedProcess[str]
 
 
 def verify(task_id: str | None) -> int:
-    session = load_session()
+    session = load_session(ROOT)
+    validate_scheduler(session)
     selected_id = task_id or session["active_task_id"]
-    task = find_task(session, selected_id)
+    if selected_id is None:
+        raise RuntimeError("No active task to verify")
+    _, task_entry = find_task_entry(session, selected_id)
+    task = load_task(task_entry, ROOT)
 
-    if selected_id != session["active_task_id"] or task["status"] != "activated":
+    if selected_id != session["active_task_id"] or task_entry["status"] != "activated":
         raise RuntimeError(
             f"Task {selected_id} is not active. Active task is {session['active_task_id']}."
         )
+    if task.get("status") != "activated":
+        raise RuntimeError(f"Task file {selected_id} is not activated.")
 
     result = subprocess.run(
         task["verification_command"],
@@ -109,11 +86,8 @@ def verify(task_id: str | None) -> int:
         print(f"Verification failed. Telemetry written to {failure_path}", file=sys.stderr)
         return result.returncode
 
-    task["status"] = "completed"
-    task["last_verified_at"] = utc_now()
-    activate_next_pending(session)
-    session["verified_completion_rate"] = completion_rate(session)
-    save_session(session)
+    complete_active_task(session, ROOT)
+    write_session(session, ROOT)
     print(f"Verified {task['id']}: {task['title']}")
     return 0
 

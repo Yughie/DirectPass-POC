@@ -1,0 +1,22 @@
+{
+  "id": "F06",
+  "title": "Build React Visualization Dashboard",
+  "status": "completed",
+  "goal": "Initialize a minimalist React/Vite application inside a `frontend/` directory. Create an active status board displaying the current VCR metric, a visual progress bar of completed features, and a real-time streaming view of stdout logs coming from the automation runner.",
+  "requirements": [
+    "Initialize a minimalist React/Vite application inside a `frontend/` directory",
+    "Create an active status board displaying the current VCR metric, a visual progress bar of completed features, and a real-time streaming view of stdout logs coming from the automation runner"
+  ],
+  "allowed_paths": [
+    "frontend/src/App.jsx",
+    "frontend/src/styles.css",
+    "tests/test_frontend_dashboard.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T08:42:15.264658+00:00"
+}

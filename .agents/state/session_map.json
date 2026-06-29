@@ -4,143 +4,110 @@
   "tasks": [
     {
       "id": "F01",
-      "title": "Establish JSON-RPC Auth Stream",
       "status": "completed",
-      "verification_command": "make test",
+      "task_ref": ".agents/tasks/F01.json",
       "last_verified_at": "2026-06-29T05:49:13+00:00"
     },
     {
       "id": "F02",
-      "title": "Implement PKCE Token Storage",
       "status": "completed",
-      "verification_command": "make test",
+      "task_ref": ".agents/tasks/F02.json",
       "last_verified_at": "2026-06-29T06:03:19.224127+00:00"
     },
     {
       "id": "F03",
-      "title": "Build Context Compactor Engine",
       "status": "completed",
-      "verification_command": "make test",
+      "task_ref": ".agents/tasks/F03.json",
       "last_verified_at": "2026-06-29T07:31:22.540214+00:00"
     },
     {
       "id": "F04",
-      "title": "Implement Automatic Token Refresh Loop",
       "status": "completed",
-      "verification_command": "make test",
-      "requirements": "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage.",
+      "task_ref": ".agents/tasks/F04.json",
       "last_verified_at": "2026-06-29T07:37:33.332892+00:00"
     },
     {
-      "id": "F08",
-      "title": "Implement OpenAI Streaming Response Connector",
+      "id": "F08_STREAM",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Create a client that connects to chatgpt.com/backend-api/codex/responses using SSE, passing the active access_token and chatgpt-account-id claims.",
+      "task_ref": ".agents/tasks/F08_STREAM.json",
       "last_verified_at": "2026-06-29T08:48:11.629843+00:00"
     },
     {
       "id": "F05",
-      "title": "Expose JSON State API Endpoints",
       "status": "completed",
-      "verification_command": "make test",
-      "requirements": "Create a simple FastAPI/Express endpoint at `/api/state` that returns the contents of `session_map.json`, and an active WebSocket endpoint at `/api/stream` to broadcast step-by-step tool execution metrics.",
+      "task_ref": ".agents/tasks/F05.json",
       "last_verified_at": "2026-06-29T08:38:47.079388+00:00"
     },
     {
       "id": "F06",
-      "title": "Build React Visualization Dashboard",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Initialize a minimalist React/Vite application inside a `frontend/` directory. Create an active status board displaying the current VCR metric, a visual progress bar of completed features, and a real-time streaming view of stdout logs coming from the automation runner.",
+      "task_ref": ".agents/tasks/F06.json",
       "last_verified_at": "2026-06-29T08:42:15.264658+00:00"
     },
     {
       "id": "F07",
-      "title": "Integrate Native Model Context Protocol (MCP) Tools",
       "status": "completed",
-      "verification_command": "make test",
-      "requirements": "Allow the client to propose schema tool calls (like reading local files), pause for validation, execute them, and pipe the tool results back into the streaming request loop.",
+      "task_ref": ".agents/tasks/F07.json",
       "last_verified_at": "2026-06-29T08:45:00.963819+00:00"
     },
     {
-      "id": "F08",
-      "title": "Generate Operational Workspace README",
+      "id": "F08_README",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Create a root-level README.md detailing the exact runbook for this harness. It must explicitly state the exact shell commands needed to provision dependencies, run the backend API, spin up the React frontend server, and how the `.agents/skills/verify_task/run.py` loop functions.",
+      "task_ref": ".agents/tasks/F08_README.json",
       "last_verified_at": "2026-06-29T09:25:01.943442+00:00"
     },
     {
       "id": "F09",
-      "title": "Debug and Resolve Frontend Blank Screen",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Inspect the React application console logs for runtime JavaScript crashes, ensure backend endpoints include active CORS allowance middleware, and resolve the rendering block.",
+      "task_ref": ".agents/tasks/F09.json",
       "last_verified_at": "2026-06-29T09:33:30.847106+00:00"
     },
     {
       "id": "F10",
-      "title": "Build Live OpenAI Authentication and Stream Client",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Wire the backend `pkce_storage.py` and the `chatgpt.com/backend-api` SSE streaming client into a unified network layer that handles actual user requests.",
+      "task_ref": ".agents/tasks/F10.json",
       "last_verified_at": "2026-06-29T09:42:16.565398+00:00"
     },
     {
       "id": "F11",
-      "title": "Design Login Screen and Chatbox View",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses.",
+      "task_ref": ".agents/tasks/F11.json",
       "last_verified_at": "2026-06-29T09:48:11.174740+00:00"
     },
     {
       "id": "F12",
-      "title": "Bridge Backend Auth Router Endpoints",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Mount active FastAPI routes at GET `/api/auth/start` and GET `/api/auth/callback` to handle the redirect generation, intercept the code from the browser flow, and commit the tokens using `pkce_storage.py`.",
+      "task_ref": ".agents/tasks/F12.json",
       "last_verified_at": "2026-06-29T09:59:57.493144+00:00"
     },
     {
       "id": "F12_HOTFIX",
-      "title": "Fix OAuth Client ID Redirect Port Alignment",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Modify the authorization URL factory to use `http://localhost:1455/auth/callback` as the mandatory `redirect_uri` for the Codex Client ID, and establish a lightweight listener on port 1455 to process the returning exchange payload.",
+      "task_ref": ".agents/tasks/F12_HOTFIX.json",
       "last_verified_at": "2026-06-29T10:31:02.577564+00:00"
     },
     {
       "id": "F12_LISTENER",
-      "title": "Spin up Port 1455 Interceptor",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Create a temporary or native server route listening on port 1455 at `/auth/callback` to catch OpenAI's code query parameter, exchange it for tokens, save them to storage, and return a clean HTML script that auto-closes the window and refreshes the main UI.",
+      "task_ref": ".agents/tasks/F12_LISTENER.json",
       "last_verified_at": "2026-06-29T10:50:51.193667+00:00"
     },
     {
       "id": "F13",
-      "title": "Wire Chatbox Interface to Live Streaming Endpoint",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor.py` window checks, and proxies the active SSE token events from chatgpt.com back to the user view.",
+      "task_ref": ".agents/tasks/F13.json",
       "last_verified_at": "2026-06-29T10:05:51.302434+00:00"
     },
     {
       "id": "F14",
-      "title": "Expose Unified Local Concurrent Dev Command",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Wire a `make dev` script in the root Makefile (and `make.bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped.",
+      "task_ref": ".agents/tasks/F14.json",
       "last_verified_at": "2026-06-29T10:09:34.087400+00:00"
     },
     {
       "id": "F15",
-      "title": "Refactor Auth Listener Startup to Lifespan",
       "status": "completed",
-      "verification_command": "make check",
-      "requirements": "Refactor FastAPI app to run the auth_listener_app concurrently on port 1455 using a lifespan handler and asyncio.create_task.",
+      "task_ref": ".agents/tasks/F15.json",
       "last_verified_at": "2026-06-29T11:04:41.704633+00:00"
     }
   ]

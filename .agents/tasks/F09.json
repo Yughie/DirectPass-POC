@@ -1,0 +1,22 @@
+{
+  "id": "F09",
+  "title": "Debug and Resolve Frontend Blank Screen",
+  "status": "completed",
+  "goal": "Inspect the React application console logs for runtime JavaScript crashes, ensure backend endpoints include active CORS allowance middleware, and resolve the rendering block.",
+  "requirements": [
+    "Inspect the React application console logs for runtime JavaScript crashes, ensure backend endpoints include active CORS allowance middleware, and resolve the rendering block"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "frontend/src/App.jsx",
+    "tests/test_frontend_dashboard.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T09:33:30.847106+00:00"
+}

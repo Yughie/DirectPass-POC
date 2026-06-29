@@ -1,0 +1,20 @@
+{
+  "id": "F04",
+  "title": "Implement Automatic Token Refresh Loop",
+  "status": "completed",
+  "goal": "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage.",
+  "requirements": [
+    "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/auth_stream.py",
+    "tests/test_token_refresh.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T07:37:33.332892+00:00"
+}

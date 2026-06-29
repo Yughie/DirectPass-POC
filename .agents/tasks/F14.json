@@ -1,0 +1,22 @@
+{
+  "id": "F14",
+  "title": "Expose Unified Local Concurrent Dev Command",
+  "status": "completed",
+  "goal": "Wire a `make dev` script in the root Makefile (and `make.bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped.",
+  "requirements": [
+    "Wire a `make dev` script in the root Makefile (and `make",
+    "bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped"
+  ],
+  "allowed_paths": [
+    "Makefile",
+    "make.bat",
+    "tests/test_dev_command.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T10:09:34.087400+00:00"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "F13",
+  "title": "Wire Chatbox Interface to Live Streaming Endpoint",
+  "status": "completed",
+  "goal": "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor.py` window checks, and proxies the active SSE token events from chatgpt.com back to the user view.",
+  "requirements": [
+    "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor",
+    "py` window checks, and proxies the active SSE token events from chatgpt",
+    "com back to the user view"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T10:05:51.302434+00:00"
+}

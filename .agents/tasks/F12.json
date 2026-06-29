@@ -1,0 +1,21 @@
+{
+  "id": "F12",
+  "title": "Bridge Backend Auth Router Endpoints",
+  "status": "completed",
+  "goal": "Mount active FastAPI routes at GET `/api/auth/start` and GET `/api/auth/callback` to handle the redirect generation, intercept the code from the browser flow, and commit the tokens using `pkce_storage.py`.",
+  "requirements": [
+    "Mount active FastAPI routes at GET `/api/auth/start` and GET `/api/auth/callback` to handle the redirect generation, intercept the code from the browser flow, and commit the tokens using `pkce_storage",
+    "py`"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T09:59:57.493144+00:00"
+}

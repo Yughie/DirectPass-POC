@@ -1,0 +1,22 @@
+{
+  "id": "F08_README",
+  "title": "Generate Operational Workspace README",
+  "status": "completed",
+  "goal": "Create a root-level README.md detailing the exact runbook for this harness. It must explicitly state the exact shell commands needed to provision dependencies, run the backend API, spin up the React frontend server, and how the `.agents/skills/verify_task/run.py` loop functions.",
+  "requirements": [
+    "Create a root-level README",
+    "md detailing the exact runbook for this harness",
+    "It must explicitly state the exact shell commands needed to provision dependencies, run the backend API, spin up the React frontend server, and how the `",
+    "agents/skills/verify_task/run"
+  ],
+  "allowed_paths": [
+    "README.md"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T09:25:01.943442+00:00"
+}

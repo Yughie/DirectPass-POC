@@ -1,0 +1,20 @@
+{
+  "id": "F01",
+  "title": "Establish JSON-RPC Auth Stream",
+  "status": "completed",
+  "goal": "Establish JSON-RPC Auth Stream",
+  "requirements": [
+    "Establish JSON-RPC Auth Stream"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/auth_stream.py",
+    "tests/test_auth_stream.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T05:49:13+00:00"
+}

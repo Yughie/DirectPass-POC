@@ -1,0 +1,23 @@
+{
+  "id": "F10",
+  "title": "Build Live OpenAI Authentication and Stream Client",
+  "status": "completed",
+  "goal": "Wire the backend `pkce_storage.py` and the `chatgpt.com/backend-api` SSE streaming client into a unified network layer that handles actual user requests.",
+  "requirements": [
+    "Wire the backend `pkce_storage",
+    "py` and the `chatgpt",
+    "com/backend-api` SSE streaming client into a unified network layer that handles actual user requests"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "src/directpass_harness/network_layer.py",
+    "tests/test_network_layer.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T09:42:16.565398+00:00"
+}

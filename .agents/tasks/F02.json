@@ -1,0 +1,20 @@
+{
+  "id": "F02",
+  "title": "Implement PKCE Token Storage",
+  "status": "completed",
+  "goal": "Implement PKCE Token Storage",
+  "requirements": [
+    "Implement PKCE Token Storage"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/pkce_storage.py",
+    "tests/test_pkce_storage.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T06:03:19.224127+00:00"
+}

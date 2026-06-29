@@ -9,7 +9,6 @@ import secrets
 import sys
 from typing import Any
 from urllib import parse, request
-import uvicorn
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,12 +19,31 @@ for import_path in (ROOT, SRC):
         sys.path.insert(0, import_path_value)
 
 try:
+    import uvicorn
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse
     from fastapi.responses import RedirectResponse
     from fastapi.responses import StreamingResponse
 except ModuleNotFoundError:
+    class _UvicornConfig:
+        def __init__(self, **kwargs: Any) -> None:
+            self.__dict__.update(kwargs)
+
+    class _UvicornServer:
+        def __init__(self, config: _UvicornConfig) -> None:
+            self.config = config
+            self.should_exit = False
+
+        async def serve(self) -> None:
+            return None
+
+    class _UvicornModule:
+        Config = _UvicornConfig
+        Server = _UvicornServer
+
+    uvicorn = _UvicornModule()
+
     class WebSocketDisconnect(Exception):
         pass
 
@@ -274,23 +292,43 @@ def chat_account_id(payload: dict[str, Any]) -> str | None:
 
 def compact_chat_payload(payload: dict[str, Any]) -> dict[str, Any]:
     raw_messages = payload.get("messages")
-    if not isinstance(raw_messages, list) or not raw_messages:
-        raise ValueError("messages must be a non-empty list")
-    max_chars = int(os.environ.get("DIRECTPASS_CHAT_MAX_CHARS", "12000"))
-    compactor = ContextCompactor(max_chars=max_chars)
-    result = compactor.compact(raw_messages)
-    return {
-        "input": [
-            {"role": message.role, "content": message.content}
-            for message in result.messages
-        ],
-        "metadata": {
-            "original_chars": result.original_chars,
-            "compacted_chars": result.compacted_chars,
-            "omitted_count": result.omitted_count,
-        },
-    }
 
+    if isinstance(raw_messages, list) and raw_messages:
+        max_chars = int(os.environ.get("DIRECTPASS_CHAT_MAX_CHARS", "12000"))
+        compactor = ContextCompactor(max_chars=max_chars)
+        result = compactor.compact(raw_messages)
+        return {
+            "input": [
+                {"role": message.role, "content": message.content}
+                for message in result.messages
+            ],
+            "metadata": {
+                "original_chars": result.original_chars,
+                "compacted_chars": result.compacted_chars,
+                "omitted_count": result.omitted_count,
+            },
+        }
+    else:
+        text = payload.get("message") or payload.get("text") or ""
+        if not text.strip():
+            raise ValueError("message/text must not be empty")
+
+        return {
+            "model": "gpt-5.5",
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": text,
+                        }
+                    ],
+                }
+            ],
+            "stream": True,
+            "store": False,
+        }
 
 def sse_response_lines(event: SseEvent) -> list[str]:
     lines = []

@@ -1,0 +1,20 @@
+{
+  "id": "F12_LISTENER",
+  "title": "Spin up Port 1455 Interceptor",
+  "status": "completed",
+  "goal": "Create a temporary or native server route listening on port 1455 at `/auth/callback` to catch OpenAI's code query parameter, exchange it for tokens, save them to storage, and return a clean HTML script that auto-closes the window and refreshes the main UI.",
+  "requirements": [
+    "Create a temporary or native server route listening on port 1455 at `/auth/callback` to catch OpenAI's code query parameter, exchange it for tokens, save them to storage, and return a clean HTML script that auto-closes the window and refreshes the main UI"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T10:50:51.193667+00:00"
+}

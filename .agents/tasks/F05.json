@@ -1,0 +1,21 @@
+{
+  "id": "F05",
+  "title": "Expose JSON State API Endpoints",
+  "status": "completed",
+  "goal": "Create a simple FastAPI/Express endpoint at `/api/state` that returns the contents of `session_map.json`, and an active WebSocket endpoint at `/api/stream` to broadcast step-by-step tool execution metrics.",
+  "requirements": [
+    "Create a simple FastAPI/Express endpoint at `/api/state` that returns the contents of `session_map",
+    "json`, and an active WebSocket endpoint at `/api/stream` to broadcast step-by-step tool execution metrics"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T08:38:47.079388+00:00"
+}

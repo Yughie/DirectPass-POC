@@ -1,6 +1,6 @@
 # DirectPass Agent Harness Runbook
 
-This workspace is organized around a single active task recorded in `.agents/state/session_map.json`. The harness keeps work in progress to one task, exposes task state over a local API, and uses the verification skill to advance the task ledger only after tests pass.
+This workspace is organized around a single active task recorded in `.agents/state/session_map.json`. The scheduler stays compact, while each detailed task brief lives in `.agents/tasks/` and the current hot brief is mirrored at `.agents/state/active_task.json`.
 
 ## Provision Dependencies
 
@@ -48,7 +48,7 @@ cd frontend
 npm run dev
 ```
 
-Vite serves the dashboard on `http://127.0.0.1:5173`. The app reads task state from `/api/state` and listens to `/api/stream` for runner metrics.
+Vite serves the dashboard on `http://127.0.0.1:5173`. The app reads compact task state from `/api/state` and listens to `/api/stream` for runner metrics.
 
 ## Run Tests And Verification
 
@@ -76,20 +76,19 @@ python .agents/skills/verify_task/run.py
 
 It performs these steps:
 
-1. Runs `make test` from the repository root, or `.\make.bat test` on Windows.
-2. If tests fail, writes the captured command output to `.agents/feedback/error.log` and exits with the failing code.
-3. If tests pass, clears the previous error log if present.
-4. Reads `.agents/state/session_map.json` and finds `active_task_id`.
-5. Requires the active task to have status `activated`.
-6. Marks the active task `completed` and writes `last_verified_at`.
-7. Activates the next `pending` task if one exists, otherwise sets `active_task_id` to `null`.
-8. Recalculates `verified_completion_rate`.
-9. Runs `git add .` and creates an automated checkpoint commit. Set `CHECKPOINT_PATHS` to an OS path-list when a dirty worktree requires a narrower checkpoint.
+1. Reads `.agents/state/session_map.json` as the compact scheduler and resolves the active task through its `task_ref`.
+2. Runs the active task's `verification_command`, or the baseline test command when no task is active.
+3. If verification fails, writes the captured command output to `.agents/feedback/error.log` and exits with the failing code.
+4. If verification passes, clears the previous error log if present.
+5. Marks the active scheduler entry and task file `completed`, then writes `last_verified_at`.
+6. Activates the next `pending` task if one exists, otherwise sets `active_task_id` to `null`.
+7. Recalculates `verified_completion_rate` and regenerates `.agents/state/active_task.json`.
+8. Runs `git add` only for the active task's `allowed_paths`, the active task file, and scheduler state files. Set `CHECKPOINT_PATHS` to override this list, or set `DIRECTPASS_CHECKPOINT_ALL=1` to opt into broad `git add .`.
 
 The lower-level verifier at `.agents/skills/verify_task/verify_task.py` can also verify a specific task id:
 
 ```sh
-python .agents/skills/verify_task/verify_task.py F08
+python .agents/skills/verify_task/verify_task.py F08_README
 ```
 
 When called without a task id, it verifies the task named by `.agents/state/session_map.json.active_task_id`.

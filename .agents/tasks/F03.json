@@ -1,0 +1,20 @@
+{
+  "id": "F03",
+  "title": "Build Context Compactor Engine",
+  "status": "completed",
+  "goal": "Build Context Compactor Engine",
+  "requirements": [
+    "Build Context Compactor Engine"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/context_compactor.py",
+    "tests/test_context_compactor.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T07:31:22.540214+00:00"
+}

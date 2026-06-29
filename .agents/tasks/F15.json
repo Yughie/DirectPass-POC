@@ -1,0 +1,21 @@
+{
+  "id": "F15",
+  "title": "Refactor Auth Listener Startup to Lifespan",
+  "status": "completed",
+  "goal": "Refactor FastAPI app to run the auth_listener_app concurrently on port 1455 using a lifespan handler and asyncio.create_task.",
+  "requirements": [
+    "Refactor FastAPI app to run the auth_listener_app concurrently on port 1455 using a lifespan handler and asyncio",
+    "create_task"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "tests/test_state_api.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T11:04:41.704633+00:00"
+}

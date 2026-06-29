@@ -1,0 +1,23 @@
+{
+  "id": "F12_HOTFIX",
+  "title": "Fix OAuth Client ID Redirect Port Alignment",
+  "status": "completed",
+  "goal": "Modify the authorization URL factory to use `http://localhost:1455/auth/callback` as the mandatory `redirect_uri` for the Codex Client ID, and establish a lightweight listener on port 1455 to process the returning exchange payload.",
+  "requirements": [
+    "Modify the authorization URL factory to use `http://localhost:1455/auth/callback` as the mandatory `redirect_uri` for the Codex Client ID, and establish a lightweight listener on port 1455 to process the returning exchange payload"
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "Makefile",
+    "make.bat",
+    "tests/test_state_api.py",
+    "tests/test_dev_command.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T10:31:02.577564+00:00"
+}

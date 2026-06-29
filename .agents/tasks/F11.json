@@ -1,0 +1,23 @@
+{
+  "id": "F11",
+  "title": "Design Login Screen and Chatbox View",
+  "status": "completed",
+  "goal": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses.",
+  "requirements": [
+    "Replace the placeholder dashboard with a two-view functional app layout:",
+    "A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow",
+    "An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses"
+  ],
+  "allowed_paths": [
+    "frontend/src/App.jsx",
+    "frontend/src/styles.css",
+    "tests/test_frontend_dashboard.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T09:48:11.174740+00:00"
+}

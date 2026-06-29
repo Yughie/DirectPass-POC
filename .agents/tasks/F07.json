@@ -1,0 +1,20 @@
+{
+  "id": "F07",
+  "title": "Integrate Native Model Context Protocol (MCP) Tools",
+  "status": "completed",
+  "goal": "Allow the client to propose schema tool calls (like reading local files), pause for validation, execute them, and pipe the tool results back into the streaming request loop.",
+  "requirements": [
+    "Allow the client to propose schema tool calls (like reading local files), pause for validation, execute them, and pipe the tool results back into the streaming request loop"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/mcp_tools.py",
+    "tests/test_mcp_tools.py"
+  ],
+  "verification_command": "make test",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T08:45:00.963819+00:00"
+}

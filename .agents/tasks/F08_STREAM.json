@@ -1,0 +1,21 @@
+{
+  "id": "F08_STREAM",
+  "title": "Implement OpenAI Streaming Response Connector",
+  "status": "completed",
+  "goal": "Create a client that connects to chatgpt.com/backend-api/codex/responses using SSE, passing the active access_token and chatgpt-account-id claims.",
+  "requirements": [
+    "Create a client that connects to chatgpt",
+    "com/backend-api/codex/responses using SSE, passing the active access_token and chatgpt-account-id claims"
+  ],
+  "allowed_paths": [
+    "src/directpass_harness/response_connector.py",
+    "tests/test_response_connector.py"
+  ],
+  "verification_command": "make check",
+  "acceptance_criteria": [
+    "Implementation satisfies the task requirements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [],
+  "last_verified_at": "2026-06-29T08:48:11.629843+00:00"
+}
