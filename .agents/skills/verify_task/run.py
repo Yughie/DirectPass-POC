@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import traceback
@@ -18,7 +19,7 @@ COMMIT_MESSAGE = "harness: automated checkpoint for completed task"
 
 def main() -> int:
     try:
-        test_result = run_command("make test")
+        test_result = run_command(test_command())
         if test_result.returncode != 0:
             write_failure_log(test_result)
             return test_result.returncode
@@ -28,7 +29,7 @@ def main() -> int:
         complete_active_task(session)
         write_session_map(session)
 
-        run_command(["git", "add", "."], check=True)
+        run_command(["git", "add", *checkpoint_paths()], check=True)
         run_command(["git", "commit", "-m", COMMIT_MESSAGE], check=True)
         return 0
     except Exception:
@@ -61,6 +62,19 @@ def format_command(command: str | list[str]) -> str:
     return " ".join(command)
 
 
+def test_command() -> str:
+    if os.name == "nt":
+        return r".\make.bat test"
+    return "make test"
+
+
+def checkpoint_paths() -> list[str]:
+    configured = os.environ.get("CHECKPOINT_PATHS")
+    if not configured:
+        return ["."]
+    return [path for path in configured.split(os.pathsep) if path]
+
+
 def read_session_map() -> dict[str, Any]:
     return json.loads(SESSION_MAP.read_text(encoding="utf-8"))
 
@@ -75,7 +89,7 @@ def complete_active_task(session: dict[str, Any]) -> None:
     active_index = None
 
     for index, task in enumerate(tasks):
-        if task.get("id") == active_task_id:
+        if task.get("id") == active_task_id and task.get("status") == "activated":
             active_index = index
             break
 
@@ -117,7 +131,7 @@ def write_failure_log(result: subprocess.CompletedProcess[str]) -> None:
         "\n".join(
             [
                 f"captured_at={datetime.now(timezone.utc).isoformat()}",
-                "command=make test",
+                f"command={format_command(test_command())}",
                 f"exit_code={result.returncode}",
                 "",
                 "[stdout]",

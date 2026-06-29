@@ -1,6 +1,6 @@
 {
-  "active_task_id": null,
-  "verified_completion_rate": 1.0,
+  "active_task_id": "F09",
+  "verified_completion_rate": 0.9,
   "tasks": [
     {
       "id": "F01",
@@ -62,6 +62,21 @@
       "verification_command": "make test",
       "requirements": "Allow the client to propose schema tool calls (like reading local files), pause for validation, execute them, and pipe the tool results back into the streaming request loop.",
       "last_verified_at": "2026-06-29T08:45:00.963819+00:00"
+    },
+    {
+      "id": "F08",
+      "title": "Generate Operational Workspace README",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Create a root-level README.md detailing the exact runbook for this harness. It must explicitly state the exact shell commands needed to provision dependencies, run the backend API, spin up the React frontend server, and how the `.agents/skills/verify_task/run.py` loop functions.",
+      "last_verified_at": "2026-06-29T09:25:01.943442+00:00"
+    },
+    {
+      "id": "F09",
+      "title": "Debug and Resolve Frontend Blank Screen",
+      "status": "activated",
+      "verification_command": "make check",
+      "requirements": "Inspect the React application console logs for runtime JavaScript crashes, ensure backend endpoints include active CORS allowance middleware, and resolve the rendering block."
     }
   ]
 }
