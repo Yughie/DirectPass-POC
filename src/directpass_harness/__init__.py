@@ -17,6 +17,13 @@ from directpass_harness.context_compactor import (
     ContextCompactor,
     ContextMessage,
 )
+from directpass_harness.mcp_tools import (
+    NativeMcpToolLoop,
+    ToolCallProposal,
+    ToolCallResult,
+    ToolValidationError,
+    extract_tool_call_proposals,
+)
 from directpass_harness.pkce_storage import (
     FilePkceTokenStore,
     PkceRecord,
@@ -36,6 +43,7 @@ __all__ = [
     "FilePkceTokenStore",
     "JsonRpcError",
     "JsonRpcRequest",
+    "NativeMcpToolLoop",
     "PkceRecord",
     "PkceStorageError",
     "RefreshedToken",
@@ -43,7 +51,11 @@ __all__ = [
     "RefreshTokenClient",
     "RefreshableTokenStore",
     "StaticTokenVerifier",
+    "ToolCallProposal",
+    "ToolCallResult",
+    "ToolValidationError",
     "TokenRecord",
     "code_challenge_s256",
+    "extract_tool_call_proposals",
     "generate_code_verifier",
 ]
