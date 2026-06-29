@@ -41,18 +41,60 @@ class StateApiTest(unittest.TestCase):
                 response = app_module.api_auth_start()
 
             location = response.headers["location"]
-            self.assertTrue(location.startswith("https://auth.example/authorize?"))
-            self.assertIn("response_type=code", location)
-            self.assertIn("client_id=client-123", location)
-            self.assertIn("code_challenge_method=S256", location)
+            self.assertTrue(
+                location.startswith(
+                    "https://auth.openai.com/oauth/authorize?"
+                    "response_type=code&"
+                    "client_id=app_EMoamEEZ73f0CkXaXp7hrann&"
+                    "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&"
+                    "scope=openid+profile+email+offline_access&"
+                    "id_token_add_organizations=true&"
+                    "codex_cli_simplified_flow=true&"
+                    "code_challenge_method=S256&"
+                )
+            )
             query = app_module.parse.parse_qs(app_module.parse.urlparse(location).query)
+            self.assertEqual(query["client_id"][0], "app_EMoamEEZ73f0CkXaXp7hrann")
             self.assertEqual(
                 query["redirect_uri"][0],
                 "http://localhost:1455/auth/callback",
             )
+            self.assertEqual(query["scope"][0], "openid profile email offline_access")
+            self.assertEqual(query["id_token_add_organizations"][0], "true")
+            self.assertEqual(query["codex_cli_simplified_flow"][0], "true")
+            self.assertEqual(query["code_challenge_method"][0], "S256")
+            self.assertIn("code_challenge", query)
             state = query["state"][0]
             verifier = store.consume_pkce_verifier(state)
             self.assertGreaterEqual(len(verifier), 43)
+
+    def test_authorization_url_uses_exact_static_openai_parameter_shape(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "DIRECTPASS_AUTHORIZATION_URL": "https://auth.example/authorize",
+                "DIRECTPASS_CLIENT_ID": "client-123",
+                "DIRECTPASS_REDIRECT_URI": "http://127.0.0.1:8000/api/auth/callback",
+            },
+        ):
+            location = app_module.build_authorization_url(
+                state="state dynamic",
+                code_challenge="challenge-dynamic",
+            )
+
+        self.assertEqual(
+            location,
+            "https://auth.openai.com/oauth/authorize?"
+            "response_type=code&"
+            "client_id=app_EMoamEEZ73f0CkXaXp7hrann&"
+            "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&"
+            "scope=openid+profile+email+offline_access&"
+            "id_token_add_organizations=true&"
+            "codex_cli_simplified_flow=true&"
+            "code_challenge_method=S256&"
+            "code_challenge=challenge-dynamic&"
+            "state=state+dynamic",
+        )
 
     def test_api_auth_callback_exchanges_code_and_persists_token_record(self) -> None:
         with TemporaryDirectory() as tempdir:

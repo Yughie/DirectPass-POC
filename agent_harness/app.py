@@ -94,6 +94,7 @@ SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 TOKEN_STORE = ROOT / ".agents" / "state" / "auth_tokens.json"
 DEFAULT_AUTHORIZATION_URL = "https://auth.openai.com/oauth/authorize"
 DEFAULT_TOKEN_URL = "https://auth.openai.com/oauth/token"
+DEFAULT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 DEFAULT_REDIRECT_URI = "http://localhost:1455/auth/callback"
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
@@ -152,12 +153,9 @@ def read_state() -> dict[str, Any]:
 
 def auth_settings() -> dict[str, str]:
     return {
-        "authorization_url": os.environ.get(
-            "DIRECTPASS_AUTHORIZATION_URL",
-            DEFAULT_AUTHORIZATION_URL,
-        ),
+        "authorization_url": DEFAULT_AUTHORIZATION_URL,
         "token_url": os.environ.get("DIRECTPASS_TOKEN_URL", DEFAULT_TOKEN_URL),
-        "client_id": os.environ.get("DIRECTPASS_CLIENT_ID", "directpass-local-client"),
+        "client_id": DEFAULT_CLIENT_ID,
         "redirect_uri": DEFAULT_REDIRECT_URI,
         "frontend_url": os.environ.get("DIRECTPASS_FRONTEND_URL", DEFAULT_FRONTEND_URL),
     }
@@ -165,17 +163,18 @@ def auth_settings() -> dict[str, str]:
 
 def build_authorization_url(state: str, code_challenge: str) -> str:
     settings = auth_settings()
-    query = {
-        "response_type": "code",
-        "client_id": settings["client_id"],
-        "redirect_uri": settings["redirect_uri"],
-        "scope": " ".join(DEFAULT_SCOPES),
-        "state": state,
-        "code_challenge": code_challenge,
-        "code_challenge_method": "S256",
-    }
-    separator = "&" if parse.urlparse(settings["authorization_url"]).query else "?"
-    return f"{settings['authorization_url']}{separator}{parse.urlencode(query)}"
+    query = [
+        ("response_type", "code"),
+        ("client_id", settings["client_id"]),
+        ("redirect_uri", settings["redirect_uri"]),
+        ("scope", " ".join(DEFAULT_SCOPES)),
+        ("id_token_add_organizations", "true"),
+        ("codex_cli_simplified_flow", "true"),
+        ("code_challenge_method", "S256"),
+        ("code_challenge", code_challenge),
+        ("state", state),
+    ]
+    return f"{settings['authorization_url']}?{parse.urlencode(query)}"
 
 
 def exchange_auth_code(
