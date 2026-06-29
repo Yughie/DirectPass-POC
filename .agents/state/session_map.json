@@ -7,7 +7,7 @@
       "title": "Establish JSON-RPC Auth Stream",
       "status": "completed",
       "verification_command": "make test",
-      "last_verified_at": null
+      "last_verified_at": "2026-06-29T05:49:13+00:00"
     },
     {
       "id": "F02",
