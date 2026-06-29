@@ -7,7 +7,7 @@ setup:
 	$(PYTHON) -m pip install -e ".[dev]"
 
 test:
-	$(PYTHON) -m unittest discover -s tests -p "test_*.py"
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p "test_*.py"
 
 dev:
 	$(PYTHON) -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000

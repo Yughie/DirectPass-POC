@@ -1,18 +1,18 @@
 {
-  "active_task_id": "F01",
+  "active_task_id": "F02",
   "verified_completion_rate": 0.0,
   "tasks": [
     {
       "id": "F01",
       "title": "Establish JSON-RPC Auth Stream",
-      "status": "activated",
+      "status": "completed",
       "verification_command": "make test",
       "last_verified_at": null
     },
     {
       "id": "F02",
       "title": "Implement PKCE Token Storage",
-      "status": "pending",
+      "status": "activated",
       "verification_command": "make test",
       "last_verified_at": null
     },

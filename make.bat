@@ -21,6 +21,7 @@ if errorlevel 1 exit /b %errorlevel%
 exit /b %errorlevel%
 
 :test
+set "PYTHONPATH=src;%PYTHONPATH%"
 "%PYTHON%" -m unittest discover -s tests -p "test_*.py"
 exit /b %errorlevel%
 
