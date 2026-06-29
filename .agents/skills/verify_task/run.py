@@ -26,8 +26,11 @@ def main() -> int:
 
         clear_error_log()
         session = read_session_map()
-        complete_active_task(session)
-        write_session_map(session)
+        if session.get("active_task_id") is None:
+            validate_completed_session(session)
+        else:
+            complete_active_task(session)
+            write_session_map(session)
 
         run_command(["git", "add", *checkpoint_paths()], check=True)
         run_command(["git", "commit", "-m", COMMIT_MESSAGE], check=True)
@@ -81,6 +84,16 @@ def read_session_map() -> dict[str, Any]:
 
 def write_session_map(session: dict[str, Any]) -> None:
     SESSION_MAP.write_text(json.dumps(session, indent=2) + "\n", encoding="utf-8")
+
+
+def validate_completed_session(session: dict[str, Any]) -> None:
+    incomplete = [
+        task.get("id")
+        for task in session.get("tasks", [])
+        if task.get("status") != "completed"
+    ]
+    if incomplete:
+        raise RuntimeError(f"No active task, but incomplete tasks remain: {incomplete}")
 
 
 def complete_active_task(session: dict[str, Any]) -> None:

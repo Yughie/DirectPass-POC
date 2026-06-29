@@ -5,8 +5,17 @@ from pathlib import Path
 import json
 import os
 import secrets
+import sys
 from typing import Any
 from urllib import parse, request
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+for import_path in (ROOT, SRC):
+    import_path_value = str(import_path)
+    if import_path_value not in sys.path:
+        sys.path.insert(0, import_path_value)
 
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -81,7 +90,6 @@ from directpass_harness import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
 SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 TOKEN_STORE = ROOT / ".agents" / "state" / "auth_tokens.json"
 DEFAULT_AUTHORIZATION_URL = "https://auth.openai.com/oauth/authorize"
