@@ -6,6 +6,7 @@ from typing import Any, Protocol
 from directpass_harness.auth_stream import AuthContext, RefreshedToken, RefreshTokenClient
 from directpass_harness.pkce_storage import TokenRecord
 from directpass_harness.response_connector import CodexResponsesConnector, SseEvent
+import uuid
 
 
 class NetworkTokenStore(Protocol):
@@ -100,9 +101,23 @@ class DirectPassNetworkClient:
         )
 
 
-def normalize_user_payload(payload: Mapping[str, Any] | str) -> dict[str, Any]:
-    if isinstance(payload, str):
-        if not payload.strip():
-            raise ValueError("user request payload cannot be blank")
-        return {"input": payload}
-    return dict(payload)
+def normalize_user_payload(payload: dict) -> dict:
+    prompt_text = payload.get("message") or payload.get("text") or ""
+
+    normalized = {
+        "model": "gpt-5.5",
+        "input": [
+            {
+                "role": "user",
+                "content": prompt_text
+            }
+        ],
+        "stream": True,
+        "store": False,
+    }
+
+    previous_response_id = payload.get("previous_response_id")
+    if previous_response_id:
+        normalized["previous_response_id"] = previous_response_id
+
+    return normalized

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import json
 from typing import Any
 from urllib import request
-
+from urllib.error import HTTPError
 from directpass_harness.auth_stream import AuthContext
 
 
@@ -43,9 +43,8 @@ class CodexResponsesConnector:
         payload: Mapping[str, Any],
     ) -> Iterator[SseEvent]:
         access_token = context.claims.get("access_token")
-        account_id = context.claims.get("chatgpt-account-id") or context.claims.get(
-            "chatgpt_account_id"
-        )
+        account_id = context.claims.get("chatgpt-account-id") or context.claims.get("chatgpt_account_id")
+
         if not isinstance(access_token, str) or not access_token:
             raise ValueError("Auth context must include an access_token claim")
         if not isinstance(account_id, str) or not account_id:
@@ -92,6 +91,18 @@ def parse_sse_lines(lines: Iterable[str]) -> Iterator[SseEvent]:
 
 def _urllib_transport(url: str, headers: Mapping[str, str], body: bytes) -> Iterable[str]:
     req = request.Request(url, data=body, headers=dict(headers), method="POST")
-    with request.urlopen(req, timeout=60) as response:
-        for line in response:
-            yield line.decode("utf-8")
+    try:
+        response = request.urlopen(req, timeout=60)
+        try:
+            for line in response:
+                yield line.decode("utf-8")
+        finally:
+            response.close()
+    except HTTPError as e:
+        # Read the error message sent directly by OpenAI's server
+        error_details = e.read().decode("utf-8", errors="ignore")
+        print("\n" + "="*50)
+        print(f"🚨 OPENAI STREAM REJECTION (HTTP {e.code})")
+        print(f"Reason: {error_details}")
+        print("="*50 + "\n")
+        raise e
