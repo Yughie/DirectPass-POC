@@ -1,6 +1,6 @@
 {
-  "active_task_id": null,
-  "verified_completion_rate": 1.0,
+  "active_task_id": "F06",
+  "verified_completion_rate": 0.625,
   "tasks": [
     {
       "id": "F01",
@@ -30,6 +30,35 @@
       "verification_command": "make test",
       "requirements": "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage.",
       "last_verified_at": "2026-06-29T07:37:33.332892+00:00"
+    },
+    {
+      "id": "F04",
+      "title": "Implement OpenAI Streaming Response Connector",
+      "status": "pending",
+      "verification_command": "make check",
+      "requirements": "Create a client that connects to chatgpt.com/backend-api/codex/responses using SSE, passing the active access_token and chatgpt-account-id claims."
+    },
+    {
+      "id": "F05",
+      "title": "Expose JSON State API Endpoints",
+      "status": "completed",
+      "verification_command": "make test",
+      "requirements": "Create a simple FastAPI/Express endpoint at `/api/state` that returns the contents of `session_map.json`, and an active WebSocket endpoint at `/api/stream` to broadcast step-by-step tool execution metrics.",
+      "last_verified_at": "2026-06-29T08:38:47.079388+00:00"
+    },
+    {
+      "id": "F06",
+      "title": "Build React Visualization Dashboard",
+      "status": "activated",
+      "verification_command": "make check",
+      "requirements": "Initialize a minimalist React/Vite application inside a `frontend/` directory. Create an active status board displaying the current VCR metric, a visual progress bar of completed features, and a real-time streaming view of stdout logs coming from the automation runner."
+    },
+    {
+      "id": "F07",
+      "title": "Integrate Native Model Context Protocol (MCP) Tools",
+      "status": "pending",
+      "verification_command": "make test",
+      "requirements": "Allow the client to propose schema tool calls (like reading local files), pause for validation, execute them, and pipe the tool results back into the streaming request loop."
     }
   ]
 }
