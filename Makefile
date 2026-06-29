@@ -13,4 +13,4 @@ dev:
 	$(PYTHON) -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000
 
 check:
-	$(PYTHON) .agents/skills/verify_task/verify_task.py F01
+	$(PYTHON) .agents/skills/verify_task/run.py

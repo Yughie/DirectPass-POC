@@ -30,5 +30,5 @@ exit /b %errorlevel%
 exit /b %errorlevel%
 
 :check
-"%PYTHON%" .agents\skills\verify_task\verify_task.py F01
+"%PYTHON%" .agents\skills\verify_task\run.py
 exit /b %errorlevel%

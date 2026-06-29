@@ -8,12 +8,26 @@ from directpass_harness.auth_stream import (
     JsonRpcRequest,
     StaticTokenVerifier,
 )
+from directpass_harness.pkce_storage import (
+    FilePkceTokenStore,
+    PkceRecord,
+    PkceStorageError,
+    TokenRecord,
+    code_challenge_s256,
+    generate_code_verifier,
+)
 
 __all__ = [
     "AuthContext",
     "AuthStream",
     "BearerTokenVerifier",
+    "FilePkceTokenStore",
     "JsonRpcError",
     "JsonRpcRequest",
+    "PkceRecord",
+    "PkceStorageError",
     "StaticTokenVerifier",
+    "TokenRecord",
+    "code_challenge_s256",
+    "generate_code_verifier",
 ]

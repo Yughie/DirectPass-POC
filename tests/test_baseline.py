@@ -12,9 +12,8 @@ class SessionMapBaselineTest(unittest.TestCase):
 
         activated = [task for task in session_map["tasks"] if task["status"] == "activated"]
 
-        self.assertEqual(session_map["active_task_id"], "F01")
         self.assertEqual(len(activated), 1)
-        self.assertEqual(activated[0]["id"], "F01")
+        self.assertEqual(session_map["active_task_id"], activated[0]["id"])
 
 
 if __name__ == "__main__":
