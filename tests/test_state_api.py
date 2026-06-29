@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from agent_harness.app import app, metrics_hub, read_state
 from agent_harness import app as app_module
-from directpass_harness import FilePkceTokenStore
+from directpass_harness import FilePkceTokenStore, SseEvent
 
 
 class StateApiTest(unittest.TestCase):
@@ -90,6 +90,52 @@ class StateApiTest(unittest.TestCase):
             self.assertEqual(stored.access_token, "access-1")
             self.assertEqual(stored.refresh_token, "refresh-1")
             self.assertEqual(stored.scopes, ("openid", "profile"))
+
+    def test_api_chat_stream_compacts_messages_and_proxies_sse_events(self) -> None:
+        class FakeChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"hello"}',
+                        event_id="evt-1",
+                    )
+                ]
+
+        client = FakeChatClient()
+        original_client = app_module.chat_network_client
+        app_module.chat_network_client = client
+        self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+
+        with patch.dict(os.environ, {"DIRECTPASS_CHAT_MAX_CHARS": "180"}):
+            response = app_module.api_chat_stream(
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "messages": [
+                        {"role": "system", "content": "System rules stay."},
+                        {"role": "user", "content": "first old context " * 20},
+                        {"role": "assistant", "content": "first old answer " * 20},
+                        {"role": "user", "content": "old context " * 20},
+                        {"role": "assistant", "content": "old answer " * 20},
+                        {"role": "user", "content": "latest request"},
+                    ],
+                }
+            )
+            lines = list(response.body_iterator)
+
+        self.assertEqual(response.media_type, "text/event-stream")
+        self.assertEqual(client.calls[0]["subject"], "user-123")
+        self.assertEqual(client.calls[0]["account_id"], "account-1")
+        payload = client.calls[0]["payload"]
+        self.assertIn("input", payload)
+        self.assertGreater(payload["metadata"]["omitted_count"], 0)
+        self.assertIn("event: response.output_text.delta\n", lines)
+        self.assertIn('data: {"delta":"hello"}\n', lines)
 
     def test_api_stream_sends_connection_and_metric_events(self) -> None:
         websocket = FakeWebSocket(stop_after=2)

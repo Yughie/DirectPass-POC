@@ -32,6 +32,9 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("Live assistant response", app_source)
         self.assertIn('id="chat-input"', app_source)
         self.assertIn("new WebSocket(`${streamOrigin}/api/stream`)", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/chat/stream`", app_source)
+        self.assertIn("method: \"POST\"", app_source)
+        self.assertIn("parseSsePayloads", app_source)
         self.assertIn("extractAssistantText", app_source)
         self.assertIn("appendAssistantDelta", app_source)
 

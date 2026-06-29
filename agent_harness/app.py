@@ -12,6 +12,7 @@ try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import RedirectResponse
+    from fastapi.responses import StreamingResponse
 except ModuleNotFoundError:
     class WebSocketDisconnect(Exception):
         pass
@@ -32,6 +33,17 @@ except ModuleNotFoundError:
             self.status_code = status_code
             self.headers = {"location": url}
 
+    class StreamingResponse:
+        def __init__(
+            self,
+            content: Any,
+            media_type: str | None = None,
+            status_code: int = 200,
+        ) -> None:
+            self.body_iterator = content
+            self.media_type = media_type
+            self.status_code = status_code
+
     class FastAPI:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             pass
@@ -45,13 +57,28 @@ except ModuleNotFoundError:
 
             return decorator
 
+        def post(self, _path: str):
+            def decorator(func):
+                return func
+
+            return decorator
+
         def websocket(self, _path: str):
             def decorator(func):
                 return func
 
             return decorator
 
-from directpass_harness import FilePkceTokenStore, PkceStorageError
+from directpass_harness import (
+    CodexResponsesConnector,
+    ContextCompactor,
+    ContextMessage,
+    DirectPassNetworkClient,
+    DirectPassNetworkError,
+    FilePkceTokenStore,
+    PkceStorageError,
+    SseEvent,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,6 +89,7 @@ DEFAULT_TOKEN_URL = "https://auth.openai.com/oauth/token"
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:8000/api/auth/callback"
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
+DEFAULT_CHAT_SUBJECT = "chatgpt-user"
 
 app = FastAPI(title="DirectPass Agent Harness", version="0.1.0")
 app.add_middleware(
@@ -75,6 +103,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 token_store = FilePkceTokenStore(TOKEN_STORE)
+chat_network_client = DirectPassNetworkClient(
+    store=token_store,
+    connector=CodexResponsesConnector(),
+)
 
 
 class ToolMetricsHub:
@@ -187,6 +219,69 @@ def token_scopes(payload: dict[str, Any]) -> tuple[str, ...]:
     return DEFAULT_SCOPES
 
 
+def chat_subject(payload: dict[str, Any]) -> str:
+    subject = payload.get("subject") or os.environ.get("DIRECTPASS_CHAT_SUBJECT")
+    if isinstance(subject, str) and subject:
+        return subject
+    return DEFAULT_CHAT_SUBJECT
+
+
+def chat_account_id(payload: dict[str, Any]) -> str | None:
+    account_id = payload.get("account_id") or payload.get("chatgpt_account_id")
+    return account_id if isinstance(account_id, str) and account_id else None
+
+
+def compact_chat_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    raw_messages = payload.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages:
+        raise ValueError("messages must be a non-empty list")
+    max_chars = int(os.environ.get("DIRECTPASS_CHAT_MAX_CHARS", "12000"))
+    compactor = ContextCompactor(max_chars=max_chars)
+    result = compactor.compact(raw_messages)
+    return {
+        "input": [
+            {"role": message.role, "content": message.content}
+            for message in result.messages
+        ],
+        "metadata": {
+            "original_chars": result.original_chars,
+            "compacted_chars": result.compacted_chars,
+            "omitted_count": result.omitted_count,
+        },
+    }
+
+
+def sse_response_lines(event: SseEvent) -> list[str]:
+    lines = []
+    if event.event_id:
+        lines.append(f"id: {event.event_id}\n")
+    if event.event:
+        lines.append(f"event: {event.event}\n")
+    for data_line in event.data.splitlines() or [""]:
+        lines.append(f"data: {data_line}\n")
+    lines.append("\n")
+    return lines
+
+
+def chat_stream_lines(payload: dict[str, Any]) -> Any:
+    request_payload = compact_chat_payload(payload)
+    subject = chat_subject(payload)
+    account_id = chat_account_id(payload)
+    try:
+        for event in chat_network_client.stream_user_request(
+            subject=subject,
+            account_id=account_id,
+            payload=request_payload,
+        ):
+            yield from sse_response_lines(event)
+    except (DirectPassNetworkError, ValueError) as exc:
+        error = SseEvent(
+            event="error",
+            data=json.dumps({"error": str(exc)}, separators=(",", ":")),
+        )
+        yield from sse_response_lines(error)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -237,6 +332,11 @@ def api_auth_callback(code: str, state: str) -> RedirectResponse:
         scopes=token_scopes(payload),
     )
     return RedirectResponse(settings["frontend_url"], status_code=303)
+
+
+@app.post("/api/chat/stream")
+def api_chat_stream(payload: dict[str, Any]) -> StreamingResponse:
+    return StreamingResponse(chat_stream_lines(payload), media_type="text/event-stream")
 
 
 @app.websocket("/api/stream")

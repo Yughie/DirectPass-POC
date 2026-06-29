@@ -52,22 +52,49 @@ function App() {
     window.location.assign(`${apiOrigin}/api/auth/start`);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     const prompt = draft.trim();
     if (!prompt) {
       return;
     }
-    setMessages((current) => [
-      ...current,
-      {
-        id: `user-${Date.now()}`,
-        role: "user",
-        content: prompt,
-      },
-    ]);
+    const userMessage = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content: prompt,
+    };
+    const nextMessages = [
+      ...messages,
+      userMessage,
+    ];
+    setMessages(nextMessages);
     setDraft("");
     setStreamStatus("waiting");
+    try {
+      const response = await fetch(`${apiOrigin}/api/chat/stream`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          messages: nextMessages.map(({ role, content }) => ({ role, content })),
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`chat stream failed: ${response.status}`);
+      }
+      const text = await response.text();
+      for (const payload of parseSsePayloads(text)) {
+        const assistantText = extractAssistantText(payload);
+        if (assistantText) {
+          setMessages((current) => appendAssistantDelta(current, assistantText));
+        }
+      }
+      setStreamStatus("complete");
+    } catch (error) {
+      setStreamStatus("interrupted");
+      setMessages((current) =>
+        appendAssistantDelta(current, error instanceof Error ? error.message : "chat stream failed"),
+      );
+    }
   }
 
   if (view === "login") {
@@ -145,6 +172,26 @@ function extractAssistantText(payload) {
     return "Stream connected.";
   }
   return "";
+}
+
+function parseSsePayloads(text) {
+  return text
+    .split(/\n\n+/)
+    .map((eventText) =>
+      eventText
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trimStart())
+        .join("\n"),
+    )
+    .filter(Boolean)
+    .map((data) => {
+      try {
+        return JSON.parse(data);
+      } catch {
+        return { text: data };
+      }
+    });
 }
 
 function appendAssistantDelta(messages, text) {

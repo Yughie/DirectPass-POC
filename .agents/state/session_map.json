@@ -1,6 +1,6 @@
 {
-  "active_task_id": "F13",
-  "verified_completion_rate": 0.8667,
+  "active_task_id": "F14",
+  "verified_completion_rate": 0.9333,
   "tasks": [
     {
       "id": "F01",
@@ -106,14 +106,15 @@
     {
       "id": "F13",
       "title": "Wire Chatbox Interface to Live Streaming Endpoint",
-      "status": "activated",
+      "status": "completed",
       "verification_command": "make check",
-      "requirements": "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor.py` window checks, and proxies the active SSE token events from chatgpt.com back to the user view."
+      "requirements": "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor.py` window checks, and proxies the active SSE token events from chatgpt.com back to the user view.",
+      "last_verified_at": "2026-06-29T10:05:51.302434+00:00"
     },
     {
       "id": "F14",
       "title": "Expose Unified Local Concurrent Dev Command",
-      "status": "pending",
+      "status": "activated",
       "verification_command": "make check",
       "requirements": "Wire a `make dev` script in the root Makefile (and `make.bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped."
     }
