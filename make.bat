@@ -26,8 +26,13 @@ set "PYTHONPATH=src;%PYTHONPATH%"
 exit /b %errorlevel%
 
 :dev
-"%PYTHON%" -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000
-exit /b %errorlevel%
+set "PYTHONPATH=src;%PYTHONPATH%"
+set "VITE_API_ORIGIN=http://127.0.0.1:8000"
+start "DirectPass Backend" cmd /k ""%PYTHON%" -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000"
+start "DirectPass Frontend" cmd /k "cd /d frontend && set VITE_API_ORIGIN=http://127.0.0.1:8000&& npm run dev -- --port 5173"
+echo Backend: http://127.0.0.1:8000
+echo Frontend: http://127.0.0.1:5173
+exit /b 0
 
 :check
 "%PYTHON%" .agents\skills\verify_task\run.py
