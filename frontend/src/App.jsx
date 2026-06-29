@@ -18,6 +18,7 @@ function App() {
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
   const [streamStatus, setStreamStatus] = useState("idle");
+  const [previousResponseId, setPreviousResponseId] = useState(null);
 
   const latestAssistantText = useMemo(
     () =>
@@ -75,7 +76,8 @@ function App() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          messages: nextMessages.map(({ role, content }) => ({ role, content })),
+          message: prompt,
+          previous_response_id: previousResponseId,
         }),
       });
       if (!response.ok) {
@@ -83,6 +85,10 @@ function App() {
       }
       const text = await response.text();
       for (const payload of parseSsePayloads(text)) {
+        const responseId = extractCompletedResponseId(payload);
+        if (responseId) {
+          setPreviousResponseId(responseId);
+        }
         const assistantText = extractAssistantText(payload);
         if (assistantText) {
           setMessages((current) => appendAssistantDelta(current, assistantText));
@@ -162,14 +168,20 @@ function initialView() {
 }
 
 function extractAssistantText(payload) {
+  if (payload.event === "connected") {
+    return "Stream connected.";
+  }
+  if (payload.event && payload.event !== "response.output_text.delta") {
+    return "";
+  }
+  if (payload.type && payload.type !== "response.output_text.delta") {
+    return "";
+  }
   if (typeof payload.delta === "string") {
     return payload.delta;
   }
-  if (typeof payload.text === "string") {
+  if (!payload.event && !payload.type && typeof payload.text === "string") {
     return payload.text;
-  }
-  if (payload.event === "connected") {
-    return "Stream connected.";
   }
   return "";
 }
@@ -177,19 +189,24 @@ function extractAssistantText(payload) {
 function parseSsePayloads(text) {
   return text
     .split(/\n\n+/)
-    .map((eventText) =>
-      eventText
-        .split("\n")
+    .map((eventText) => {
+      const lines = eventText.split("\n");
+      const event = lines
+        .find((line) => line.startsWith("event:"))
+        ?.slice(6)
+        .trim();
+      const data = lines
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trimStart())
-        .join("\n"),
-    )
-    .filter(Boolean)
-    .map((data) => {
+        .join("\n");
+      return { event, data };
+    })
+    .filter(({ data }) => data)
+    .map(({ event, data }) => {
       try {
-        return JSON.parse(data);
+        return { event, ...JSON.parse(data) };
       } catch {
-        return { text: data };
+        return { event, text: data };
       }
     });
 }
@@ -201,7 +218,7 @@ function appendAssistantDelta(messages, text) {
       ...messages.slice(0, -1),
       {
         ...last,
-        content: `${last.content}${last.content.endsWith(".") ? " " : ""}${text}`,
+        content: `${last.content}${text}`,
       },
     ];
   }
@@ -213,6 +230,17 @@ function appendAssistantDelta(messages, text) {
       content: text,
     },
   ];
+}
+
+function extractCompletedResponseId(payload) {
+  if (payload.event !== "response.completed" && payload.type !== "response.completed") {
+    return "";
+  }
+  const response = payload.response;
+  if (response && typeof response.id === "string") {
+    return response.id;
+  }
+  return typeof payload.id === "string" ? payload.id : "";
 }
 
 createRoot(document.getElementById("root")).render(<App />);

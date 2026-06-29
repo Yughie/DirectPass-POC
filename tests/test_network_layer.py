@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
 
 from directpass_harness import (
@@ -72,7 +73,10 @@ class NetworkLayerTest(unittest.TestCase):
 
         self.assertEqual(captured["headers"]["authorization"], "Bearer access-1")
         self.assertEqual(captured["headers"]["chatgpt-account-id"], "account-abc")
-        self.assertIn(b'"input":"hello"', captured["body"])
+        request_payload = json.loads(captured["body"].decode("utf-8"))
+        self.assertIsInstance(request_payload["input"], list)
+        self.assertEqual(request_payload["input"][0]["content"][0]["type"], "input_text")
+        self.assertEqual(request_payload["input"][0]["content"][0]["text"], "hello")
         self.assertEqual(events[0].json(), {"delta": "hi"})
 
     def test_expired_stored_token_refreshes_and_persists_before_streaming(self) -> None:

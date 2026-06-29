@@ -103,20 +103,41 @@ class DirectPassNetworkClient:
 
 def normalize_user_payload(payload: Mapping[str, Any] | str) -> dict:
     if isinstance(payload, str):
-        prompt_text = payload
-        previous_response_id = None
+        return {
+            "model": "gpt-5.5",
+            "instructions": "You are a helpful personal assistant.",
+            "input": [
+                {
+                    "type": "message",
+                    "id": f"msg_{uuid.uuid4().hex}",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": payload}],
+                }
+            ],
+            "stream": True,
+            "store": False,
+        }
+
+    if isinstance(payload.get("input"), list):
+        normalized = dict(payload)
     else:
         prompt_text = payload.get("input") or payload.get("message") or payload.get("text") or ""
-        previous_response_id = payload.get("previous_response_id")
+        normalized = {
+            "model": "gpt-5.5",
+            "instructions": "You are a helpful personal assistant.",
+            "input": [
+                {
+                    "type": "message",
+                    "id": f"msg_{uuid.uuid4().hex}",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": str(prompt_text)}],
+                }
+            ],
+            "stream": True,
+            "store": False,
+        }
 
-    normalized = {
-        "model": "gpt-5.5",
-        "instructions": "You are a helpful personal assistant.",
-        "input": prompt_text,
-        "stream": True,
-        "store": False,
-    }
-
+    previous_response_id = payload.get("previous_response_id")
     if previous_response_id:
         normalized["previous_response_id"] = previous_response_id
 

@@ -1,0 +1,62 @@
+{
+  "id": "F16",
+  "title": "Fix Codex Responses Payload and Streaming Output",
+  "status": "completed",
+  "goal": "Refactor the chat request payload builder and streaming response handler so the assistant correctly understands user prompts, receives instructions/tools, preserves conversation context, and renders streamed answers only once.",
+  "requirements": [
+    "Replace unsupported `messages` payload usage with `input`.",
+    "Ensure `input` is always a list of conversation items.",
+    "Use Responses-compatible content blocks with `type: input_text` and `text`.",
+    "Generate a valid unique id for each user input item.",
+    "Include clear assistant `instructions` in the request payload.",
+    "Include registered local tool definitions in the `tools` array.",
+    "Set `tool_choice` to `auto`.",
+    "Set `parallel_tool_calls` to true.",
+    "Set `store` to false.",
+    "Set `stream` to true.",
+    "Capture the completed response id from the stream result.",
+    "Send `previous_response_id` on follow-up turns instead of rebuilding/losing context.",
+    "Fix stream parsing so text deltas are appended only once.",
+    "Do not append both streaming delta text and final completed output text to the same assistant message.",
+    "Ensure the assistant can answer questions like `what tools are available?` by using the provided instructions and tools."
+  ],
+  "allowed_paths": [
+    "agent_harness/openai_client.py",
+    "agent_harness/codex_client.py",
+    "agent_harness/streaming.py",
+    "agent_harness/routes/chat.py",
+    "agent_harness/app.py",
+    "frontend/src/api/chat.ts",
+    "frontend/src/components/Chat.tsx",
+    "frontend/src/hooks/useChat.ts",
+    "tests/test_codex_payload.py",
+    "tests/test_streaming.py",
+    "tests/test_state_api.py",
+    "notes/F16.md",
+    "specs/codex_api.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "No HTTP 400 error for `Unsupported parameter: messages`.",
+    "No HTTP 400 error for `Input must be a list`.",
+    "No HTTP 400 error for invalid `content.type` value `text`.",
+    "First-turn payload uses `input` as a list with one user item.",
+    "User item content uses `type: input_text`.",
+    "Payload includes `instructions`, `tools`, `tool_choice`, `parallel_tool_calls`, `store`, and `stream`.",
+    "Follow-up payload includes `previous_response_id` when available.",
+    "Assistant response is displayed exactly once in the UI.",
+    "Streaming deltas update the active assistant message without duplicating the final text.",
+    "When user asks `what tools are available?`, assistant lists or explains the registered tools instead of replying with a generic greeting.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "Root cause: current implementation mixes ChatGPT internal schema, OpenAI Responses schema, and Codex backend schema.",
+    "Previous error: `Unsupported parameter: messages` means the backend rejected Chat Completions-style payload.",
+    "Previous error: `Input must be a list` means the backend expects `input` to be an array.",
+    "Previous error: invalid `content.type=text` means Responses-style payload should use `input_text`.",
+    "Observed behavior: assistant replies like `Hi! How can I help you today?` or `Yes\u2014I can help. What would you like to do?`, which suggests instructions/tools/context are not reaching the model correctly.",
+    "Observed behavior: assistant output appears twice, likely because both stream delta events and final completed output events are appended to chat state.",
+    "Keep the task ledger concise; put detailed investigation notes in `notes/F16.md` and canonical payload examples in `specs/codex_api.md`."
+  ],
+  "last_verified_at": "2026-06-29T15:31:53.772880+00:00"
+}

@@ -131,6 +131,30 @@ DEFAULT_REDIRECT_URI = "http://localhost:1455/auth/callback"
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
 DEFAULT_CHAT_SUBJECT = "chatgpt-user"
+CHAT_INSTRUCTIONS = (
+    "You are DirectPass, a helpful assistant running in a local harness. "
+    "Answer the user's prompt directly, preserve the conversation context supplied "
+    "by previous_response_id, and when asked what tools are available, explain the "
+    "registered local tools by name and purpose."
+)
+LOCAL_TOOL_DEFINITIONS = [
+    {
+        "type": "function",
+        "name": "read_file",
+        "description": "Read a UTF-8 text file from the current DirectPass workspace.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Workspace-relative path to the file to read.",
+                }
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    }
+]
 
 auth_listener_app = FastAPI(title="DirectPass Auth Callback Listener", version="0.1.0")
 
@@ -291,44 +315,52 @@ def chat_account_id(payload: dict[str, Any]) -> str | None:
 
 
 def compact_chat_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    text = latest_user_text(payload)
+    previous_response_id = payload.get("previous_response_id")
+    request_payload: dict[str, Any] = {
+        "model": "gpt-5.5",
+        "instructions": CHAT_INSTRUCTIONS,
+        "input": [user_input_item(text)],
+        "tools": LOCAL_TOOL_DEFINITIONS,
+        "tool_choice": "auto",
+        "parallel_tool_calls": True,
+        "stream": True,
+        "store": False,
+    }
+    if isinstance(previous_response_id, str) and previous_response_id:
+        request_payload["previous_response_id"] = previous_response_id
+    return request_payload
+
+
+def latest_user_text(payload: dict[str, Any]) -> str:
     raw_messages = payload.get("messages")
 
     if isinstance(raw_messages, list) and raw_messages:
-        max_chars = int(os.environ.get("DIRECTPASS_CHAT_MAX_CHARS", "12000"))
-        compactor = ContextCompactor(max_chars=max_chars)
-        result = compactor.compact(raw_messages)
-        return {
-            "input": [
-                {"role": message.role, "content": message.content}
-                for message in result.messages
-            ],
-            "metadata": {
-                "original_chars": result.original_chars,
-                "compacted_chars": result.compacted_chars,
-                "omitted_count": result.omitted_count,
-            },
-        }
-    else:
-        text = payload.get("message") or payload.get("text") or ""
-        if not text.strip():
-            raise ValueError("message/text must not be empty")
+        for message in reversed(raw_messages):
+            if not isinstance(message, dict) or message.get("role") != "user":
+                continue
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
 
-        return {
-            "model": "gpt-5.5",
-            "input": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "input_text",
-                            "text": text,
-                        }
-                    ],
-                }
-            ],
-            "stream": True,
-            "store": False,
-        }
+    text = payload.get("message") or payload.get("text") or ""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("message/text must not be empty")
+    return text
+
+
+def user_input_item(text: str) -> dict[str, Any]:
+    return {
+        "type": "message",
+        "id": f"msg_{secrets.token_urlsafe(12)}",
+        "role": "user",
+        "content": [
+            {
+                "type": "input_text",
+                "text": text,
+            }
+        ],
+    }
 
 def sse_response_lines(event: SseEvent) -> list[str]:
     lines = []

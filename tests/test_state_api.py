@@ -229,8 +229,15 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(client.calls[0]["subject"], "user-123")
         self.assertEqual(client.calls[0]["account_id"], "account-1")
         payload = client.calls[0]["payload"]
-        self.assertIn("input", payload)
-        self.assertGreater(payload["metadata"]["omitted_count"], 0)
+        self.assertIsInstance(payload["input"], list)
+        self.assertEqual(payload["input"][0]["content"][0]["type"], "input_text")
+        self.assertEqual(payload["input"][0]["content"][0]["text"], "latest request")
+        self.assertIn("instructions", payload)
+        self.assertIn("tools", payload)
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertTrue(payload["parallel_tool_calls"])
+        self.assertFalse(payload["store"])
+        self.assertTrue(payload["stream"])
         self.assertIn("event: response.output_text.delta\n", lines)
         self.assertIn('data: {"delta":"hello"}\n', lines)
 

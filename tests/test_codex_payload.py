@@ -1,0 +1,50 @@
+import unittest
+
+from agent_harness import app as app_module
+from directpass_harness.network_layer import normalize_user_payload
+
+
+class CodexPayloadTest(unittest.TestCase):
+    def test_first_turn_payload_uses_responses_input_items(self) -> None:
+        payload = app_module.compact_chat_payload({"message": "what tools are available?"})
+
+        self.assertNotIn("messages", payload)
+        self.assertIsInstance(payload["input"], list)
+        self.assertEqual(len(payload["input"]), 1)
+        user_item = payload["input"][0]
+        self.assertEqual(user_item["type"], "message")
+        self.assertTrue(user_item["id"].startswith("msg_"))
+        self.assertEqual(user_item["role"], "user")
+        self.assertEqual(
+            user_item["content"],
+            [{"type": "input_text", "text": "what tools are available?"}],
+        )
+        self.assertIn("tools", payload)
+        self.assertEqual(payload["tools"][0]["name"], "read_file")
+        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertTrue(payload["parallel_tool_calls"])
+        self.assertFalse(payload["store"])
+        self.assertTrue(payload["stream"])
+        self.assertIn("what tools are available", payload["instructions"])
+
+    def test_follow_up_payload_sends_previous_response_id(self) -> None:
+        payload = app_module.compact_chat_payload(
+            {
+                "message": "continue",
+                "previous_response_id": "resp_123",
+            }
+        )
+
+        self.assertEqual(payload["previous_response_id"], "resp_123")
+        self.assertEqual(payload["input"][0]["content"][0]["text"], "continue")
+
+    def test_network_layer_preserves_responses_payload_fields(self) -> None:
+        payload = app_module.compact_chat_payload({"message": "hello"})
+
+        normalized = normalize_user_payload(payload)
+
+        self.assertEqual(normalized, payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
