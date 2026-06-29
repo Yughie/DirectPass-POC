@@ -6,6 +6,10 @@ from directpass_harness.auth_stream import (
     BearerTokenVerifier,
     JsonRpcError,
     JsonRpcRequest,
+    RefreshedToken,
+    RefreshingTokenVerifier,
+    RefreshTokenClient,
+    RefreshableTokenStore,
     StaticTokenVerifier,
 )
 from directpass_harness.context_compactor import (
@@ -34,6 +38,10 @@ __all__ = [
     "JsonRpcRequest",
     "PkceRecord",
     "PkceStorageError",
+    "RefreshedToken",
+    "RefreshingTokenVerifier",
+    "RefreshTokenClient",
+    "RefreshableTokenStore",
     "StaticTokenVerifier",
     "TokenRecord",
     "code_challenge_s256",

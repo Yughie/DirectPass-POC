@@ -156,6 +156,24 @@ class FilePkceTokenStore:
             return None
         return record
 
+    def find_token_by_access_token(
+        self,
+        access_token: str,
+        *,
+        include_expired: bool = False,
+    ) -> TokenRecord | None:
+        data = self._read()
+        for subject, payload in list(data["tokens"].items()):
+            record = _token_from_json(payload)
+            if record.access_token != access_token:
+                continue
+            if record.expires_at > self._clock() or include_expired:
+                return record
+            del data["tokens"][subject]
+            self._write(data)
+            return None
+        return None
+
     def revoke_token_record(self, subject: str) -> bool:
         data = self._read()
         removed = data["tokens"].pop(subject, None) is not None

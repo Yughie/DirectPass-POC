@@ -1,6 +1,6 @@
 {
-  "active_task_id": "F04",
-  "verified_completion_rate": 0.75,
+  "active_task_id": null,
+  "verified_completion_rate": 1.0,
   "tasks": [
     {
       "id": "F01",
@@ -26,10 +26,10 @@
     {
       "id": "F04",
       "title": "Implement Automatic Token Refresh Loop",
-      "status": "activated",
+      "status": "completed",
       "verification_command": "make test",
       "requirements": "Check expires_at before making a JSON-RPC dispatch; if expired, use the stored refresh_token to pull a fresh access_token from OpenAI and commit it to storage.",
-      "last_verified_at": null
+      "last_verified_at": "2026-06-29T07:37:33.332892+00:00"
     }
   ]
 }

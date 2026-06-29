@@ -50,6 +50,42 @@ class BearerTokenVerifier(Protocol):
         """Return an auth context for a valid bearer token."""
 
 
+@dataclass(frozen=True)
+class RefreshedToken:
+    access_token: str
+    expires_in_seconds: int
+    refresh_token: str | None = None
+    token_type: str = "Bearer"
+    scopes: tuple[str, ...] | None = None
+
+
+class RefreshTokenClient(Protocol):
+    def refresh(self, refresh_token: str) -> RefreshedToken:
+        """Exchange a refresh token for a fresh access token."""
+
+
+class RefreshableTokenStore(Protocol):
+    def find_token_by_access_token(
+        self,
+        access_token: str,
+        *,
+        include_expired: bool = False,
+    ) -> Any | None:
+        """Return a stored token record matching an access token."""
+
+    def save_token_record(
+        self,
+        *,
+        subject: str,
+        access_token: str,
+        expires_in_seconds: int,
+        refresh_token: str | None = None,
+        token_type: str = "Bearer",
+        scopes: Iterable[str] = (),
+    ) -> Any:
+        """Persist a token record."""
+
+
 class StaticTokenVerifier:
     """Deterministic verifier for development and tests."""
 
@@ -61,6 +97,51 @@ class StaticTokenVerifier:
         if context is None:
             raise JsonRpcError(-32001, "Unauthorized")
         return context
+
+
+class RefreshingTokenVerifier:
+    """Verifier that refreshes expired stored bearer tokens before dispatch."""
+
+    def __init__(
+        self,
+        store: RefreshableTokenStore,
+        refresh_client: RefreshTokenClient,
+        *,
+        clock: Callable[[], int],
+    ) -> None:
+        self._store = store
+        self._refresh_client = refresh_client
+        self._clock = clock
+
+    def verify(self, token: str) -> AuthContext:
+        record = self._store.find_token_by_access_token(token, include_expired=True)
+        if record is None:
+            raise JsonRpcError(-32001, "Unauthorized")
+
+        if record.expires_at <= self._clock():
+            if not record.refresh_token:
+                raise JsonRpcError(-32001, "Unauthorized")
+            refreshed = self._refresh_client.refresh(record.refresh_token)
+            scopes = refreshed.scopes if refreshed.scopes is not None else record.scopes
+            refresh_token = refreshed.refresh_token or record.refresh_token
+            record = self._store.save_token_record(
+                subject=record.subject,
+                access_token=refreshed.access_token,
+                expires_in_seconds=refreshed.expires_in_seconds,
+                refresh_token=refresh_token,
+                token_type=refreshed.token_type,
+                scopes=scopes,
+            )
+
+        return AuthContext(
+            subject=record.subject,
+            scopes=frozenset(record.scopes),
+            claims={
+                "token_type": record.token_type,
+                "access_token": record.access_token,
+                "expires_at": record.expires_at,
+            },
+        )
 
 
 class AuthStream:
