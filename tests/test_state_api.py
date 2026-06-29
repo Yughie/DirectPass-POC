@@ -6,6 +6,13 @@ from agent_harness import app as app_module
 
 
 class StateApiTest(unittest.TestCase):
+    def test_backend_declares_cors_for_frontend_dev_server(self) -> None:
+        source = app_module.Path(app_module.__file__).read_text(encoding="utf-8")
+
+        self.assertIn("CORSMiddleware", source)
+        self.assertIn("http://127.0.0.1:5173", source)
+        self.assertIn("allow_methods=[\"*\"]", source)
+
     def test_api_state_returns_session_map(self) -> None:
         self.assertIsNotNone(app)
 

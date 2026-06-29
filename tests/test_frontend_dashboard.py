@@ -18,8 +18,9 @@ class FrontendDashboardTest(unittest.TestCase):
     def test_dashboard_reads_state_and_streams_runner_logs(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
 
-        self.assertIn('fetch("/api/state")', app_source)
-        self.assertIn('new WebSocket(`${protocol}://${window.location.host}/api/stream`)', app_source)
+        self.assertIn('VITE_API_ORIGIN || "http://127.0.0.1:8000"', app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/state`)", app_source)
+        self.assertIn("new WebSocket(`${streamOrigin}/api/stream`)", app_source)
         self.assertIn("verified_completion_rate", app_source)
         self.assertIn("progress-fill", app_source)
         self.assertIn("Runner stream", app_source)

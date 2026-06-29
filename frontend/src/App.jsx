@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -7,6 +7,9 @@ const initialState = {
   verified_completion_rate: 0,
   tasks: [],
 };
+
+const apiOrigin = import.meta.env.VITE_API_ORIGIN || "http://127.0.0.1:8000";
+const streamOrigin = apiOrigin.replace(/^http/, "ws");
 
 function App() {
   const [session, setSession] = useState(initialState);
@@ -21,7 +24,7 @@ function App() {
     let cancelled = false;
 
     async function loadState() {
-      const response = await fetch("/api/state");
+      const response = await fetch(`${apiOrigin}/api/state`);
       if (!response.ok) {
         throw new Error(`state request failed: ${response.status}`);
       }
@@ -41,8 +44,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`);
+    const socket = new WebSocket(`${streamOrigin}/api/stream`);
 
     socket.onmessage = (event) => {
       const payload = JSON.parse(event.data);

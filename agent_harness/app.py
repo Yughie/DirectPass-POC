@@ -7,8 +7,12 @@ from typing import Any
 
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+    from fastapi.middleware.cors import CORSMiddleware
 except ModuleNotFoundError:
     class WebSocketDisconnect(Exception):
+        pass
+
+    class CORSMiddleware:
         pass
 
     class WebSocket:
@@ -20,6 +24,9 @@ except ModuleNotFoundError:
 
     class FastAPI:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def add_middleware(self, *_args: Any, **_kwargs: Any) -> None:
             pass
 
         def get(self, _path: str):
@@ -39,6 +46,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 
 app = FastAPI(title="DirectPass Agent Harness", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class ToolMetricsHub:
