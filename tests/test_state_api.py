@@ -256,6 +256,28 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(connected["active_task_id"], read_state()["active_task_id"])
         self.assertEqual(websocket.sent[1], metric)
 
+    @patch("agent_harness.app.uvicorn.Server")
+    def test_lifespan_starts_and_stops_auth_listener_server(self, mock_server_class) -> None:
+        mock_server = mock_server_class.return_value
+        mock_server.serve = unittest.mock.AsyncMock()
+
+        from agent_harness.app import lifespan
+        
+        async def run_lifespan():
+            async with lifespan(app):
+                pass
+                
+        asyncio.run(run_lifespan())
+        
+        mock_server_class.assert_called_once()
+        config = mock_server_class.call_args[0][0]
+        self.assertEqual(config.app, app_module.auth_listener_app)
+        self.assertEqual(getattr(config, "host"), "localhost")
+        self.assertEqual(config.port, 1455)
+        
+        mock_server.serve.assert_called_once()
+        self.assertTrue(mock_server.should_exit)
+
 
 class FakeWebSocket:
     def __init__(self, *, stop_after: int) -> None:

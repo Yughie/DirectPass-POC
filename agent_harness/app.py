@@ -1,6 +1,7 @@
 """FastAPI entrypoint for local harness readiness checks."""
 
 import asyncio
+import contextlib
 from pathlib import Path
 import json
 import os
@@ -8,6 +9,7 @@ import secrets
 import sys
 from typing import Any
 from urllib import parse, request
+import uvicorn
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +114,27 @@ DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
 DEFAULT_CHAT_SUBJECT = "chatgpt-user"
 
-app = FastAPI(title="DirectPass Agent Harness", version="0.1.0")
+auth_listener_app = FastAPI(title="DirectPass Auth Callback Listener", version="0.1.0")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    config = uvicorn.Config(
+        app=auth_listener_app,
+        host="localhost",
+        port=1455,
+        log_level="info",
+    )
+    server = uvicorn.Server(config)
+    task = asyncio.create_task(server.serve())
+    try:
+        yield
+    finally:
+        server.should_exit = True
+        await task
+
+
+app = FastAPI(title="DirectPass Agent Harness", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -123,7 +145,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-auth_listener_app = FastAPI(title="DirectPass Auth Callback Listener", version="0.1.0")
 token_store = FilePkceTokenStore(TOKEN_STORE)
 chat_network_client = DirectPassNetworkClient(
     store=token_store,

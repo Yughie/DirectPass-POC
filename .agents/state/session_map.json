@@ -134,6 +134,14 @@
       "verification_command": "make check",
       "requirements": "Wire a `make dev` script in the root Makefile (and `make.bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped.",
       "last_verified_at": "2026-06-29T10:09:34.087400+00:00"
+    },
+    {
+      "id": "F15",
+      "title": "Refactor Auth Listener Startup to Lifespan",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Refactor FastAPI app to run the auth_listener_app concurrently on port 1455 using a lifespan handler and asyncio.create_task.",
+      "last_verified_at": "2026-06-29T11:04:41.704633+00:00"
     }
   ]
 }
