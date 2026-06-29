@@ -1,0 +1,65 @@
+{
+  "pkce": {
+    "lRAKJEOT4I0eoL2eBMU3My8EKlHuFC57": {
+      "code_challenge": "HTizyw0pxp6WK53b0Zw1a2vGD1HlbQF6yxVaubIaAiQ",
+      "code_challenge_method": "S256",
+      "code_verifier": "XppN-XDOLpB0NCOzQO_mtv6HvYXsmPy3fqQIkWwZnLnpDuz.kuV1N3PblWDPEOtw",
+      "created_at": 1782729822,
+      "expires_at": 1782730422,
+      "redirect_uri": "http://localhost:1455/auth/callback",
+      "scopes": [
+        "email",
+        "offline_access",
+        "openid",
+        "profile"
+      ],
+      "state": "lRAKJEOT4I0eoL2eBMU3My8EKlHuFC57"
+    },
+    "r2KSotYoy3BXtuERJEeC6MeEumzxultF": {
+      "code_challenge": "aAvYRpmCkXrGXQ6xyWhm9_k-xCYKUPDMOUuy6U33oZU",
+      "code_challenge_method": "S256",
+      "code_verifier": "XS3cODOPkvbr~i4kUOK_3k8LpghHqvCOuB62ks4.WcPmL5Ct.UuZvY2Xq9S7dCMh",
+      "created_at": 1782729103,
+      "expires_at": 1782729703,
+      "redirect_uri": "http://localhost:1455/auth/callback",
+      "scopes": [
+        "email",
+        "offline_access",
+        "openid",
+        "profile"
+      ],
+      "state": "r2KSotYoy3BXtuERJEeC6MeEumzxultF"
+    },
+    "rTNQw7GidO06ix0PfhhOa6w5It2gesjs": {
+      "code_challenge": "ZVxoFwOSHC7y-kC1LqIqBLA6CIRBk5uRarCWlV0e84s",
+      "code_challenge_method": "S256",
+      "code_verifier": "0r-pXDb674SWGFabi8HATxxxjFcDNglsT.frzyXuJ7Wep.8.2qnRFC0ce.9e6PXj",
+      "created_at": 1782730293,
+      "expires_at": 1782730893,
+      "redirect_uri": "http://localhost:1455/auth/callback",
+      "scopes": [
+        "email",
+        "offline_access",
+        "openid",
+        "profile"
+      ],
+      "state": "rTNQw7GidO06ix0PfhhOa6w5It2gesjs"
+    },
+    "tTBgSPSFzPmwrWOy9s2ZRrtISnHJZlEx": {
+      "code_challenge": "mdn7g59Z8kwFX8vKs04U0BvQDaEHnQ7yFLgre7RQs8A",
+      "code_challenge_method": "S256",
+      "code_verifier": "yD1RLHJ4~27Dc3AxPAZ_-qrrOduIcPg7u3pLNyatiM~_fFKIlWWLlL09swp~kYo4",
+      "created_at": 1782728681,
+      "expires_at": 1782729281,
+      "redirect_uri": "http://127.0.0.1:8000/api/auth/callback",
+      "scopes": [
+        "email",
+        "offline_access",
+        "openid",
+        "profile"
+      ],
+      "state": "tTBgSPSFzPmwrWOy9s2ZRrtISnHJZlEx"
+    }
+  },
+  "tokens": {}
+}
