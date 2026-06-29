@@ -1,6 +1,6 @@
 {
-  "active_task_id": null,
-  "verified_completion_rate": 1.0,
+  "active_task_id": "F13",
+  "verified_completion_rate": 0.8667,
   "tasks": [
     {
       "id": "F01",
@@ -94,6 +94,28 @@
       "verification_command": "make check",
       "requirements": "Replace the placeholder dashboard with a two-view functional app layout: 1) A clean Login Screen featuring a 'Connect ChatGPT Account' button that triggers the PKCE flow. 2) An interactive Chatbox interface with an input area and a streaming text panel to display live assistant responses.",
       "last_verified_at": "2026-06-29T09:48:11.174740+00:00"
+    },
+    {
+      "id": "F12",
+      "title": "Bridge Backend Auth Router Endpoints",
+      "status": "completed",
+      "verification_command": "make check",
+      "requirements": "Mount active FastAPI routes at GET `/api/auth/start` and GET `/api/auth/callback` to handle the redirect generation, intercept the code from the browser flow, and commit the tokens using `pkce_storage.py`.",
+      "last_verified_at": "2026-06-29T09:59:57.493144+00:00"
+    },
+    {
+      "id": "F13",
+      "title": "Wire Chatbox Interface to Live Streaming Endpoint",
+      "status": "activated",
+      "verification_command": "make check",
+      "requirements": "Create a POST `/api/chat/stream` route that receives messages from the frontend UI, applies the `compactor.py` window checks, and proxies the active SSE token events from chatgpt.com back to the user view."
+    },
+    {
+      "id": "F14",
+      "title": "Expose Unified Local Concurrent Dev Command",
+      "status": "pending",
+      "verification_command": "make check",
+      "requirements": "Wire a `make dev` script in the root Makefile (and `make.bat`) that concurrently launches both the backend server on port 8000 and the React development process on port 5173 with proper local environment variables mapped."
     }
   ]
 }
