@@ -32,11 +32,19 @@ from directpass_harness.pkce_storage import (
     code_challenge_s256,
     generate_code_verifier,
 )
+from directpass_harness.response_connector import (
+    CODEX_RESPONSES_URL,
+    CodexResponsesConnector,
+    SseEvent,
+    parse_sse_lines,
+)
 
 __all__ = [
     "AuthContext",
     "AuthStream",
     "BearerTokenVerifier",
+    "CODEX_RESPONSES_URL",
+    "CodexResponsesConnector",
     "CompactionResult",
     "ContextCompactor",
     "ContextMessage",
@@ -50,6 +58,7 @@ __all__ = [
     "RefreshingTokenVerifier",
     "RefreshTokenClient",
     "RefreshableTokenStore",
+    "SseEvent",
     "StaticTokenVerifier",
     "ToolCallProposal",
     "ToolCallResult",
@@ -58,4 +67,5 @@ __all__ = [
     "code_challenge_s256",
     "extract_tool_call_proposals",
     "generate_code_verifier",
+    "parse_sse_lines",
 ]
