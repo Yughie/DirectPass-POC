@@ -1,94 +1,156 @@
-# DirectPass Agent Harness Runbook
+# DirectPass Agent Harness
 
-This workspace is organized around a single active task recorded in `.agents/state/session_map.json`. The scheduler stays compact, while each detailed task brief lives in `.agents/tasks/` and the current hot brief is mirrored at `.agents/state/active_task.json`.
+DirectPass is a local proof-of-concept harness with:
 
-## Provision Dependencies
+- a Python FastAPI backend
+- a React/Vite frontend
+- a local OAuth callback listener for ChatGPT sign-in
 
-Install the Python package and development dependencies from the repository root:
+If you just cloned this repo and want to run it yourself, follow this file.
+
+If you want the AI/tooling-oriented setup contract, see [README.ai.md](/C:/Users/extpeyu/Project/DirectPass-POC/README.ai.md).
+
+## Human Quickstart
+
+### Before you start
+
+You need these installed first:
+
+- Python `3.11`
+- [`uv`](https://docs.astral.sh/uv/)
+- Node.js `18+`
+- `npm`
+
+You also need these local ports available:
+
+- `8000` for the backend API
+- `5173` for the frontend
+- `1455` for the local auth callback listener
+
+### Important Windows note
+
+If you are using PowerShell on Windows:
+
+- `make setup` will not work unless you installed GNU Make separately
+- `make.bat setup` often needs to be run as `.\make.bat setup`
+
+So on Windows, use the batch file with the `.\` prefix.
+
+### After cloning
+
+1. Open a terminal in the repo root.
+2. Install the Python environment.
+3. Install the frontend packages.
+4. Start the app.
+
+### Step 1: Install the Python environment
+
+Linux/macOS:
 
 ```sh
 make setup
 ```
 
-On Windows hosts without GNU Make, run the mirrored batch target:
+Windows PowerShell:
 
-```bat
-make.bat setup
+```powershell
+.\make.bat setup
 ```
 
-Install the React dashboard dependencies from the frontend directory:
+Install [`uv`](https://docs.astral.sh/uv/) on the machine before setting up the backend.
+
+This creates the repo-local `.venv` from `pyproject.toml` and `uv.lock`.
+
+### Step 2: Install the frontend packages
 
 ```sh
 cd frontend
 npm install
 ```
 
-## Run The Backend API
+### Step 3: Run the full app
 
-Start the FastAPI harness from the repository root:
+Linux/macOS:
 
 ```sh
 make dev
 ```
 
-The backend listens on `http://127.0.0.1:8000`. It exposes `GET /health`, `GET /api/state`, and the WebSocket stream at `/api/stream`.
+Windows PowerShell:
 
-If you need the direct command, run:
-
-```sh
-python -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000
+```powershell
+.\make.bat dev
 ```
 
-## Run The React Frontend
+This starts:
 
-Start the Vite dashboard from the frontend directory:
+- backend API at `http://127.0.0.1:8000`
+- frontend at `http://127.0.0.1:5173`
+- auth callback listener at `http://localhost:1455/auth/callback`
 
-```sh
-cd frontend
-npm run dev
-```
+Open `http://127.0.0.1:5173`.
 
-Vite serves the dashboard on `http://127.0.0.1:5173`. The app reads compact task state from `/api/state` and listens to `/api/stream` for runner metrics.
+### Step 4: Use the app
 
-## Run Tests And Verification
+1. Open the frontend in your browser.
+2. Click `Connect ChatGPT Account` if you want the full chat flow.
+3. Finish the browser sign-in flow.
+4. Return to the chat view and send a message.
 
-Run the baseline unit test suite from the repository root:
+Without sign-in, the app shell can still load, but ChatGPT-backed chat requests will not complete successfully.
+
+## Useful Commands
+
+### Run tests
+
+Linux/macOS:
 
 ```sh
 make test
 ```
 
-Run the active task verification gate:
+Windows PowerShell:
 
-```sh
-make check
+```powershell
+.\make.bat test
 ```
 
-The `make check` target executes:
+### Backend only
 
 ```sh
-python .agents/skills/verify_task/run.py
+PYTHONPATH=src uv run --locked --no-sync python -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000
 ```
 
-## Verification Loop
-
-`.agents/skills/verify_task/run.py` is the automation loop used by `make check`.
-
-It performs these steps:
-
-1. Reads `.agents/state/session_map.json` as the compact scheduler and resolves the active task through its `task_ref`.
-2. Runs the active task's `verification_command`, or the baseline test command when no task is active.
-3. If verification fails, writes the captured command output to `.agents/feedback/error.log` and exits with the failing code.
-4. If verification passes, clears the previous error log if present.
-5. Marks the active scheduler entry and task file `completed`, then writes `last_verified_at`.
-6. Activates the next `pending` task if one exists, otherwise sets `active_task_id` to `null`.
-7. Recalculates `verified_completion_rate` and regenerates `.agents/state/active_task.json`.
-8. Runs `git add` only for the active task's `allowed_paths`, the active task file, and scheduler state files. Set `CHECKPOINT_PATHS` to override this list, or set `DIRECTPASS_CHECKPOINT_ALL=1` to opt into broad `git add .`.
-
-The lower-level verifier at `.agents/skills/verify_task/verify_task.py` can also verify a specific task id:
+### Frontend only
 
 ```sh
-python .agents/skills/verify_task/verify_task.py F08_README
+cd frontend
+npm run dev -- --port 5173
 ```
 
-When called without a task id, it verifies the task named by `.agents/state/session_map.json.active_task_id`.
+The frontend reads `VITE_API_ORIGIN`, which defaults to `http://127.0.0.1:8000`.
+
+## Why `make setup` might fail
+
+Common reasons:
+
+- You are on Windows and do not have GNU Make installed.
+- You ran `make.bat setup` in PowerShell without the `.\` prefix.
+- `uv` is not installed yet.
+- You are not running the command from the repository root.
+
+Quick fixes:
+
+- Windows PowerShell: run `.\make.bat setup`
+- Linux/macOS: run `make setup`
+- If `uv` is missing, install it first, then rerun setup
+
+## Repo Notes
+
+This repository also contains an internal `.agents/` task verification harness. Human setup instructions are kept in this README, while AI/tooling-oriented instructions live in [README.ai.md](/C:/Users/extpeyu/Project/DirectPass-POC/README.ai.md).
+
+If you maintain the repo and need the internal verifier directly, use:
+
+```sh
+PYTHONPATH=src uv run --locked --no-sync python .agents/skills/verify_task/run.py
+```

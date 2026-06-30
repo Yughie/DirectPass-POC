@@ -1,0 +1,52 @@
+{
+  "id": "F18",
+  "title": "Migrate Bootstrap To uv Project Workflow",
+  "status": "completed",
+  "goal": "Adopt uv-managed project environments so the repo handoff uses a local .venv, committed lockfile, and stable uv-based entrypoints instead of global Python.",
+  "requirements": [
+    "Create and activate a harness task for the uv migration.",
+    "Use uv project mode with a committed uv.lock and repo-local .venv.",
+    "Add a committed .python-version for the Python 3.11 line.",
+    "Make setup create or sync the project environment with uv.",
+    "Make test, dev, and check run through uv without falling back to global python.",
+    "Fail fast with setup guidance when uv is missing.",
+    "Fail fast with setup guidance when the project .venv is missing for non-setup commands.",
+    "Document the handoff bootstrap flow for both Python and frontend dependencies.",
+    "Preserve the existing make and make.bat command surface.",
+    "Verify the task with a direct test command."
+  ],
+  "allowed_paths": [
+    ".agents/state/session_map.json",
+    ".agents/state/active_task.json",
+    ".agents/tasks/F18.json",
+    ".python-version",
+    "Makefile",
+    "make.bat",
+    "pyproject.toml",
+    "README.md",
+    "uv.lock",
+    "tests/test_backend_import_path.py",
+    "tests/test_dev_command.py",
+    "tests/test_state_api.py",
+    "tests/test_uv_bootstrap.py",
+    "notes/F18.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "The active harness task is F18 while implementation is in progress.",
+    "make setup and make.bat setup use uv to provision the project environment.",
+    "make test, make dev, make check and make.bat equivalents run through uv.",
+    "Runtime commands no longer silently fall back to global python.",
+    "The repo contains a committed .python-version and uv.lock.",
+    "README documents a clean-clone handoff flow using uv and npm.",
+    "Updated command tests pass.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "Leave unrelated in-progress F17 workspace changes untouched.",
+    "Prefer uv project mode instead of a hybrid pip bootstrap.",
+    "Runtime commands intentionally set PYTHONPATH=src because the repo keeps a mixed root package and src package layout.",
+    "Adjusted one existing state-api test to consume either sync or async streaming iterators because the current worktree already exercises async body iterators."
+  ],
+  "last_verified_at": "2026-06-30T06:54:13.1793525Z"
+}

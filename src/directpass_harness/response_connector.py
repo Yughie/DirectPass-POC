@@ -6,6 +6,7 @@ import json
 from typing import Any
 from urllib import request
 from urllib.error import HTTPError
+
 from directpass_harness.auth_stream import AuthContext
 
 
@@ -23,6 +24,19 @@ class SseEvent:
 
 
 Transport = Callable[[str, Mapping[str, str], bytes], Iterable[str]]
+
+
+class CodexAPIError(Exception):
+    """Raised when the Codex responses endpoint rejects a request."""
+
+    def __init__(self, status_code: int, details: str) -> None:
+        super().__init__(f"Codex API rejected request with HTTP {status_code}: {details}")
+        self.status_code = status_code
+        self.details = details
+
+    @property
+    def previous_response_id_unsupported(self) -> bool:
+        return "Unsupported parameter: previous_response_id" in self.details
 
 
 class CodexResponsesConnector:
@@ -98,11 +112,6 @@ def _urllib_transport(url: str, headers: Mapping[str, str], body: bytes) -> Iter
                 yield line.decode("utf-8")
         finally:
             response.close()
-    except HTTPError as e:
-        # Read the error message sent directly by OpenAI's server
-        error_details = e.read().decode("utf-8", errors="ignore")
-        print("\n" + "="*50)
-        print(f"🚨 OPENAI STREAM REJECTION (HTTP {e.code})")
-        print(f"Reason: {error_details}")
-        print("="*50 + "\n")
-        raise e
+    except HTTPError as error:
+        details = error.read().decode("utf-8", errors="ignore")
+        raise CodexAPIError(error.code, details) from error

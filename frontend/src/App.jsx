@@ -10,6 +10,7 @@ const initialMessages = [
     id: "system-ready",
     role: "assistant",
     content: "Ready for a live DirectPass request.",
+    includeInHistory: false,
   },
 ];
 
@@ -77,6 +78,9 @@ function App() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           message: prompt,
+          messages: nextMessages
+            .filter((message) => message.includeInHistory !== false)
+            .map(({ role, content }) => ({ role, content })),
           previous_response_id: previousResponseId,
         }),
       });
@@ -168,9 +172,6 @@ function initialView() {
 }
 
 function extractAssistantText(payload) {
-  if (payload.event === "connected") {
-    return "Stream connected.";
-  }
   if (payload.event && payload.event !== "response.output_text.delta") {
     return "";
   }

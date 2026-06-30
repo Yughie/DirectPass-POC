@@ -111,6 +111,7 @@ except ModuleNotFoundError:
             return decorator
 
 from directpass_harness import (
+    CodexAPIError,
     CodexResponsesConnector,
     ContextCompactor,
     ContextMessage,
@@ -131,6 +132,7 @@ DEFAULT_REDIRECT_URI = "http://localhost:1455/auth/callback"
 DEFAULT_FRONTEND_URL = "http://127.0.0.1:5173/?connected=1"
 DEFAULT_SCOPES = ("openid", "profile", "email", "offline_access")
 DEFAULT_CHAT_SUBJECT = "chatgpt-user"
+DEFAULT_CHAT_HISTORY_WINDOW = 6
 CHAT_INSTRUCTIONS = (
     "You are DirectPass, a helpful assistant running in a local harness. "
     "Answer the user's prompt directly, preserve the conversation context supplied "
@@ -192,6 +194,7 @@ chat_network_client = DirectPassNetworkClient(
     store=token_store,
     connector=CodexResponsesConnector(),
 )
+chat_previous_response_support: dict[str, bool] = {}
 
 
 class ToolMetricsHub:
@@ -314,9 +317,14 @@ def chat_account_id(payload: dict[str, Any]) -> str | None:
     return account_id if isinstance(account_id, str) and account_id else None
 
 
-def compact_chat_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def compact_chat_payload(
+    payload: dict[str, Any],
+    *,
+    previous_response_id_supported: bool = True,
+) -> dict[str, Any]:
     text = latest_user_text(payload)
     previous_response_id = payload.get("previous_response_id")
+    replay_messages = replay_conversation_messages(payload)
     request_payload: dict[str, Any] = {
         "model": "gpt-5.5",
         "instructions": CHAT_INSTRUCTIONS,
@@ -327,8 +335,16 @@ def compact_chat_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "stream": True,
         "store": False,
     }
-    if isinstance(previous_response_id, str) and previous_response_id:
+    if (
+        isinstance(previous_response_id, str)
+        and previous_response_id
+        and previous_response_id_supported
+    ):
         request_payload["previous_response_id"] = previous_response_id
+    elif not previous_response_id_supported and replay_messages:
+        request_payload["input"] = [
+            conversation_input_item(message.role, message.content) for message in replay_messages
+        ]
     return request_payload
 
 
@@ -350,17 +366,100 @@ def latest_user_text(payload: dict[str, Any]) -> str:
 
 
 def user_input_item(text: str) -> dict[str, Any]:
+    return conversation_input_item("user", text)
+
+
+def conversation_input_item(role: str, text: str) -> dict[str, Any]:
+    content_type = "output_text" if role == "assistant" else "input_text"
     return {
         "type": "message",
         "id": f"msg_{secrets.token_urlsafe(12)}",
-        "role": "user",
+        "role": role,
         "content": [
             {
-                "type": "input_text",
+                "type": content_type,
                 "text": text,
             }
         ],
     }
+
+
+def replay_conversation_messages(payload: dict[str, Any]) -> tuple[ContextMessage, ...]:
+    raw_messages = payload.get("messages")
+    if not isinstance(raw_messages, list):
+        return ()
+
+    filtered: list[ContextMessage] = []
+    for raw_message in raw_messages:
+        if not isinstance(raw_message, dict):
+            continue
+        if raw_message.get("include_in_history") is False:
+            continue
+        role = raw_message.get("role")
+        content = raw_message.get("content")
+        if role not in {"user", "assistant"}:
+            continue
+        if not isinstance(content, str) or not content.strip():
+            continue
+        filtered.append(ContextMessage(role=role, content=content.strip()))
+
+    if len(filtered) <= 1:
+        return tuple(filtered)
+
+    window = chat_history_window()
+    if window > 0:
+        filtered = filtered[-window:]
+
+    max_chars = chat_history_max_chars()
+    if max_chars is None:
+        return tuple(filtered)
+
+    compactor = ContextCompactor(
+        max_chars=max_chars,
+        preserve_recent=min(window, len(filtered)),
+    )
+    compacted = compactor.compact(filtered)
+    return compacted.messages
+
+
+def chat_history_window() -> int:
+    value = os.environ.get("DIRECTPASS_CHAT_HISTORY_WINDOW")
+    if value is None:
+        return DEFAULT_CHAT_HISTORY_WINDOW
+    try:
+        return max(1, int(value))
+    except ValueError:
+        return DEFAULT_CHAT_HISTORY_WINDOW
+
+
+def chat_history_max_chars() -> int | None:
+    value = os.environ.get("DIRECTPASS_CHAT_MAX_CHARS")
+    if value is None:
+        return None
+    try:
+        max_chars = int(value)
+    except ValueError:
+        return None
+    return max_chars if max_chars > 0 else None
+
+
+def previous_response_support_key(subject: str, account_id: str | None) -> str:
+    return f"{subject}:{account_id or ''}"
+
+
+def previous_response_id_supported(subject: str, account_id: str | None) -> bool:
+    return chat_previous_response_support.get(previous_response_support_key(subject, account_id), True)
+
+
+def set_previous_response_id_supported(subject: str, account_id: str | None, supported: bool) -> None:
+    chat_previous_response_support[previous_response_support_key(subject, account_id)] = supported
+
+
+def should_retry_without_previous_response_id(exc: Exception, payload: dict[str, Any]) -> bool:
+    previous_response_id = payload.get("previous_response_id")
+    if not isinstance(previous_response_id, str) or not previous_response_id:
+        return False
+    return isinstance(exc, CodexAPIError) and exc.previous_response_id_unsupported
 
 def sse_response_lines(event: SseEvent) -> list[str]:
     lines = []
@@ -375,9 +474,13 @@ def sse_response_lines(event: SseEvent) -> list[str]:
 
 
 def chat_stream_lines(payload: dict[str, Any]) -> Any:
-    request_payload = compact_chat_payload(payload)
     subject = chat_subject(payload)
     account_id = chat_account_id(payload)
+    supports_previous_response = previous_response_id_supported(subject, account_id)
+    request_payload = compact_chat_payload(
+        payload,
+        previous_response_id_supported=supports_previous_response,
+    )
     try:
         for event in chat_network_client.stream_user_request(
             subject=subject,
@@ -385,7 +488,23 @@ def chat_stream_lines(payload: dict[str, Any]) -> Any:
             payload=request_payload,
         ):
             yield from sse_response_lines(event)
-    except (DirectPassNetworkError, ValueError) as exc:
+    except (CodexAPIError, DirectPassNetworkError, ValueError) as exc:
+        if should_retry_without_previous_response_id(exc, payload):
+            set_previous_response_id_supported(subject, account_id, False)
+            fallback_payload = compact_chat_payload(
+                payload,
+                previous_response_id_supported=False,
+            )
+            try:
+                for event in chat_network_client.stream_user_request(
+                    subject=subject,
+                    account_id=account_id,
+                    payload=fallback_payload,
+                ):
+                    yield from sse_response_lines(event)
+                return
+            except (CodexAPIError, DirectPassNetworkError, ValueError) as retry_exc:
+                exc = retry_exc
         error = SseEvent(
             event="error",
             data=json.dumps({"error": str(exc)}, separators=(",", ":")),

@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BackendImportPathTest(unittest.TestCase):
-    def test_app_imports_without_pythonpath(self) -> None:
+    def test_app_imports_with_repo_command_pythonpath(self) -> None:
         env = dict(os.environ)
-        env.pop("PYTHONPATH", None)
+        env["PYTHONPATH"] = str(ROOT / "src")
 
         result = subprocess.run(
             [

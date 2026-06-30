@@ -38,6 +38,32 @@ class CodexPayloadTest(unittest.TestCase):
         self.assertEqual(payload["previous_response_id"], "resp_123")
         self.assertEqual(payload["input"][0]["content"][0]["text"], "continue")
 
+    def test_follow_up_payload_replays_history_when_previous_response_id_is_unsupported(self) -> None:
+        payload = app_module.compact_chat_payload(
+            {
+                "message": "continue",
+                "previous_response_id": "resp_123",
+                "messages": [
+                    {"role": "assistant", "content": "Ready for a live DirectPass request."},
+                    {"role": "user", "content": "first question"},
+                    {"role": "assistant", "content": "first answer"},
+                    {"role": "user", "content": "continue"},
+                ],
+            },
+            previous_response_id_supported=False,
+        )
+
+        self.assertNotIn("previous_response_id", payload)
+        self.assertEqual(
+            [item["role"] for item in payload["input"]],
+            ["assistant", "user", "assistant", "user"],
+        )
+        self.assertEqual(
+            [item["content"][0]["type"] for item in payload["input"]],
+            ["output_text", "input_text", "output_text", "input_text"],
+        )
+        self.assertEqual(payload["input"][-1]["content"][0]["text"], "continue")
+
     def test_network_layer_preserves_responses_payload_fields(self) -> None:
         payload = app_module.compact_chat_payload({"message": "hello"})
 

@@ -7,10 +7,14 @@ from unittest.mock import patch
 
 from agent_harness.app import app, metrics_hub, read_state
 from agent_harness import app as app_module
-from directpass_harness import FilePkceTokenStore, SseEvent
+from directpass_harness import CodexAPIError, FilePkceTokenStore, SseEvent
 
 
 class StateApiTest(unittest.TestCase):
+    def restore_previous_response_support(self, original: dict[str, bool]) -> None:
+        app_module.chat_previous_response_support.clear()
+        app_module.chat_previous_response_support.update(original)
+
     def test_backend_declares_cors_for_frontend_dev_server(self) -> None:
         source = app_module.Path(app_module.__file__).read_text(encoding="utf-8")
 
@@ -262,6 +266,86 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(connected["event"], "connected")
         self.assertEqual(connected["active_task_id"], read_state()["active_task_id"])
         self.assertEqual(websocket.sent[1], metric)
+
+    def test_chat_stream_retries_with_manual_history_after_previous_response_id_rejection(self) -> None:
+        class FallbackChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                payload = kwargs["payload"]
+                if "previous_response_id" in payload:
+                    raise CodexAPIError(400, '{"error":"Unsupported parameter: previous_response_id"}')
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"fallback reply"}',
+                    )
+                ]
+
+        client = FallbackChatClient()
+        original_client = app_module.chat_network_client
+        original_support = dict(app_module.chat_previous_response_support)
+        app_module.chat_network_client = client
+        app_module.chat_previous_response_support.clear()
+        self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+        self.addCleanup(self.restore_previous_response_support, original_support)
+
+        response = app_module.api_chat_stream(
+            {
+                "subject": "user-123",
+                "account_id": "account-1",
+                "message": "second question",
+                "previous_response_id": "resp_123",
+                "messages": [
+                    {"role": "user", "content": "first question"},
+                    {"role": "assistant", "content": "first answer"},
+                    {"role": "user", "content": "second question"},
+                ],
+            }
+        )
+        if hasattr(response.body_iterator, "__aiter__"):
+            lines = asyncio.run(collect_async_lines(response.body_iterator))
+        else:
+            lines = list(response.body_iterator)
+
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("previous_response_id", client.calls[0]["payload"])
+        self.assertNotIn("previous_response_id", client.calls[1]["payload"])
+        self.assertEqual(
+            [item["role"] for item in client.calls[1]["payload"]["input"]],
+            ["user", "assistant", "user"],
+        )
+        self.assertEqual(
+            [item["content"][0]["type"] for item in client.calls[1]["payload"]["input"]],
+            ["input_text", "output_text", "input_text"],
+        )
+        self.assertIn('data: {"delta":"fallback reply"}\n', lines)
+        self.assertFalse(app_module.previous_response_id_supported("user-123", "account-1"))
+
+        second_response = app_module.api_chat_stream(
+            {
+                "subject": "user-123",
+                "account_id": "account-1",
+                "message": "third question",
+                "previous_response_id": "resp_456",
+                "messages": [
+                    {"role": "user", "content": "first question"},
+                    {"role": "assistant", "content": "first answer"},
+                    {"role": "user", "content": "second question"},
+                    {"role": "assistant", "content": "fallback reply"},
+                    {"role": "user", "content": "third question"},
+                ],
+            }
+        )
+        if hasattr(second_response.body_iterator, "__aiter__"):
+            asyncio.run(collect_async_lines(second_response.body_iterator))
+        else:
+            list(second_response.body_iterator)
+
+        self.assertEqual(len(client.calls), 3)
+        self.assertNotIn("previous_response_id", client.calls[2]["payload"])
 
     @patch("agent_harness.app.uvicorn.Server")
     def test_lifespan_starts_and_stops_auth_listener_server(self, mock_server_class) -> None:

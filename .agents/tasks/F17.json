@@ -1,0 +1,47 @@
+{
+  "id": "F17",
+  "title": "Add Manual Conversation History Fallback",
+  "status": "completed",
+  "goal": "Fix second-turn chat failures by supporting conversation continuation even when the target Codex stream endpoint rejects `previous_response_id`.",
+  "requirements": [
+    "Detect whether the configured stream endpoint supports `previous_response_id`.",
+    "When supported, continue using `previous_response_id` for delta-style follow-up turns.",
+    "When unsupported, omit `previous_response_id` and resend compact conversation history inside `input`.",
+    "Store conversation turns locally in the client or backend session state.",
+    "Include user messages and assistant messages in the replayed `input` list.",
+    "Keep stable `instructions` included on every request.",
+    "Keep `tools`, `tool_choice`, `parallel_tool_calls`, `store`, and `stream` included on every request.",
+    "Add a configurable max history window to prevent payload growth.",
+    "Ensure second and later user messages successfully receive streamed assistant responses.",
+    "Ensure the assistant answers the latest user message, not only the first message."
+  ],
+  "allowed_paths": [
+    "agent_harness/app.py",
+    "frontend/src/App.jsx",
+    "src/directpass_harness/__init__.py",
+    "src/directpass_harness/response_connector.py",
+    "tests/test_codex_payload.py",
+    "tests/test_state_api.py",
+    "tests/test_streaming.py",
+    "notes/F17.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "First user message still streams successfully.",
+    "Second user message no longer sends unsupported `previous_response_id` when endpoint rejects it.",
+    "Second user message receives a valid assistant response.",
+    "Manual history replay payload includes prior user and assistant turns.",
+    "Manual history replay payload still uses `input_text` content blocks.",
+    "Instructions and tools are included on every request.",
+    "Conversation history is capped to a configurable window.",
+    "No duplicate assistant messages are rendered.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "Observed error: `Unsupported parameter: previous_response_id` on the second message.",
+    "This suggests the actual target endpoint or local proxy does not support response chaining, even if the public Responses API does.",
+    "Fallback strategy: if `previous_response_id` is unsupported, manage context locally by replaying recent conversation turns in `input`.",
+    "Do not block F17 on perfect OpenClaw parity; prioritize reliable multi-turn chat first."
+  ],
+  "last_verified_at": "2026-06-30T04:05:48.888307+00:00"
+}

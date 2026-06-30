@@ -40,6 +40,7 @@ from directpass_harness.pkce_storage import (
 )
 from directpass_harness.response_connector import (
     CODEX_RESPONSES_URL,
+    CodexAPIError,
     CodexResponsesConnector,
     SseEvent,
     parse_sse_lines,
@@ -50,6 +51,7 @@ __all__ = [
     "AuthStream",
     "BearerTokenVerifier",
     "CODEX_RESPONSES_URL",
+    "CodexAPIError",
     "CodexResponsesConnector",
     "CompactionResult",
     "ContextCompactor",
