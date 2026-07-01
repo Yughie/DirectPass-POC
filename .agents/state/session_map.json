@@ -139,6 +139,12 @@
       "status": "completed",
       "task_ref": ".agents/tasks/F20_APP_SHELL_UI.json",
       "last_verified_at": "2026-07-01T12:17:21.9429412+08:00"
+    },
+    {
+      "id": "F21_DURABLE_TASKS",
+      "status": "completed",
+      "task_ref": ".agents/tasks/F21_DURABLE_TASKS.json",
+      "last_verified_at": "2026-07-01T08:51:32.702766+00:00"
     }
   ]
 }
