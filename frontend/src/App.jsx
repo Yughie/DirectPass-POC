@@ -16,6 +16,7 @@ const initialMessages = [
 
 const navigationItems = [
   { id: "chat", label: "Chat", eyebrow: "Live request", glyph: "C" },
+  { id: "tasks", label: "Tasks", eyebrow: "Durable runs", glyph: "T" },
   { id: "skills", label: "Skills", eyebrow: "Tool library", glyph: "S" },
   { id: "activity", label: "Activity", eyebrow: "Run status", glyph: "A" },
 ];
@@ -62,6 +63,11 @@ function App() {
   const [streamStatus, setStreamStatus] = useState("idle");
   const [sendStatus, setSendStatus] = useState("idle");
   const [previousResponseId, setPreviousResponseId] = useState(null);
+  const [taskMode, setTaskMode] = useState("research");
+  const [taskPrompt, setTaskPrompt] = useState("");
+  const [tasks, setTasks] = useState([]);
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [taskStatus, setTaskStatus] = useState("idle");
 
   const isSending = ["sending", "waiting", "receiving"].includes(sendStatus);
   const sendStatusDetails = sendStatusCopy[sendStatus];
@@ -102,6 +108,20 @@ function App() {
     return () => socket.close();
   }, [view]);
 
+  useEffect(() => {
+    if (view !== "app" || activePage !== "tasks") {
+      return undefined;
+    }
+
+    let cancelled = false;
+    loadTasks(cancelled);
+    const timer = window.setInterval(() => loadTasks(cancelled), 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [view, activePage]);
+
   function beginPkceFlow() {
     window.location.assign(`${apiOrigin}/api/auth/start`);
   }
@@ -119,6 +139,60 @@ function App() {
     setStreamStatus("idle");
     setSendStatus("idle");
     setPreviousResponseId(null);
+    setTasks([]);
+    setSelectedTaskId(null);
+    setTaskStatus("idle");
+  }
+
+  async function loadTasks(cancelled = false) {
+    try {
+      const response = await fetch(`${apiOrigin}/api/tasks`);
+      if (!response.ok) {
+        throw new Error(`task list failed: ${response.status}`);
+      }
+      const payload = await response.json();
+      if (cancelled) {
+        return;
+      }
+      const nextTasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+      setTasks(nextTasks);
+      setSelectedTaskId((current) => current || nextTasks[0]?.id || null);
+      setTaskStatus("loaded");
+    } catch {
+      if (!cancelled) {
+        setTaskStatus("interrupted");
+      }
+    }
+  }
+
+  async function handleTaskSubmit(event) {
+    event.preventDefault();
+    const prompt = taskPrompt.trim();
+    if (!prompt) {
+      return;
+    }
+    setTaskStatus("creating");
+    const response = await fetch(`${apiOrigin}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        mode: taskMode,
+        prompt,
+        context: {
+          previous_response_id: previousResponseId,
+        },
+      }),
+    });
+    const task = await response.json();
+    setTaskPrompt("");
+    setSelectedTaskId(task.id);
+    setTasks((current) => [task, ...current.filter((item) => item.id !== task.id)]);
+    setTaskStatus("created");
+  }
+
+  async function handleCancelTask(taskId) {
+    await fetch(`${apiOrigin}/api/tasks/${taskId}/cancel`, { method: "POST" });
+    await loadTasks(false);
   }
 
   async function handleSubmit(event) {
@@ -330,6 +404,20 @@ function App() {
             sendStatusDetails={sendStatusDetails}
           />
         ) : null}
+        {activePage === "tasks" ? (
+          <TaskDashboardPage
+            mode={taskMode}
+            onCancelTask={handleCancelTask}
+            onModeChange={setTaskMode}
+            onPromptChange={setTaskPrompt}
+            onSelectTask={setSelectedTaskId}
+            onSubmit={handleTaskSubmit}
+            prompt={taskPrompt}
+            selectedTaskId={selectedTaskId}
+            status={taskStatus}
+            tasks={tasks}
+          />
+        ) : null}
         {activePage === "skills" ? <SkillsPage /> : null}
         {activePage === "activity" ? (
           <ActivityPage
@@ -339,6 +427,164 @@ function App() {
         ) : null}
       </section>
     </main>
+  );
+}
+
+function TaskDashboardPage({
+  mode,
+  onCancelTask,
+  onModeChange,
+  onPromptChange,
+  onSelectTask,
+  onSubmit,
+  prompt,
+  selectedTaskId,
+  status,
+  tasks,
+}) {
+  const selectedTask =
+    tasks.find((task) => task.id === selectedTaskId) || tasks[0] || null;
+
+  return (
+    <section
+      className="grid min-h-0 gap-4 xl:h-full xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]"
+      aria-label="Task dashboard"
+    >
+      <section className={`${panelClass} grid content-start gap-4 p-4`}>
+        <PanelHeading title="New durable task" meta={status} />
+        <form className="grid gap-3" onSubmit={onSubmit}>
+          <div className="grid grid-cols-2 gap-2" aria-label="Task mode selector">
+            {["research", "code"].map((item) => (
+              <button
+                className={`min-h-11 rounded-lg border px-3 text-sm font-extrabold capitalize ${
+                  mode === item
+                    ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                    : "border-slate-200 bg-white text-slate-700"
+                }`}
+                type="button"
+                onClick={() => onModeChange(item)}
+                key={item}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="min-h-32 w-full resize-y rounded-lg border border-slate-300 px-3 py-3 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+            aria-label="Task prompt"
+            value={prompt}
+            onChange={(event) => onPromptChange(event.target.value)}
+            placeholder="Describe a long-running research or code-generation task..."
+          />
+          <button className={primaryButton} type="submit">
+            Start task
+          </button>
+        </form>
+
+        <div className="grid gap-2" aria-label="Task list">
+          {tasks.length ? (
+            tasks.map((task) => (
+              <button
+                className={`grid gap-1 rounded-lg border p-3 text-left ${
+                  selectedTask?.id === task.id
+                    ? "border-emerald-700 bg-emerald-50"
+                    : "border-slate-200 bg-white"
+                }`}
+                type="button"
+                onClick={() => onSelectTask(task.id)}
+                key={task.id}
+              >
+                <span className="text-xs font-extrabold uppercase text-slate-500">
+                  {task.mode} / {task.status}
+                </span>
+                <strong className="line-clamp-2 text-sm text-slate-950">
+                  {task.prompt}
+                </strong>
+              </button>
+            ))
+          ) : (
+            <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">
+              Durable task history will appear here.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <TaskDetail task={selectedTask} onCancelTask={onCancelTask} />
+    </section>
+  );
+}
+
+function TaskDetail({ task, onCancelTask }) {
+  if (!task) {
+    return (
+      <section className={`${panelClass} grid place-items-center p-6`}>
+        <p className="text-slate-600">Select or start a durable task.</p>
+      </section>
+    );
+  }
+
+  const canCancel = ["queued", "running", "waiting_for_approval"].includes(
+    task.status,
+  );
+
+  return (
+    <section
+      className={`${panelClass} grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-4 overflow-hidden p-4`}
+      aria-label="Task detail"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <span className="text-xs font-extrabold uppercase text-emerald-700">
+            {task.mode} task
+          </span>
+          <h2 className="mt-1 text-2xl font-black text-slate-950">
+            {task.status}
+          </h2>
+        </div>
+        <button
+          className={secondaryButton}
+          type="button"
+          disabled={!canCancel}
+          onClick={() => onCancelTask(task.id)}
+        >
+          Cancel task
+        </button>
+      </div>
+
+      <p className="rounded-lg bg-slate-50 p-3 leading-6 text-slate-700">
+        {task.prompt}
+      </p>
+
+      <div className="grid min-h-0 gap-4 overflow-y-auto overscroll-contain pr-1 lg:grid-cols-2">
+        <section className="grid content-start gap-3" aria-label="Task events">
+          <PanelHeading
+            title="Event timeline"
+            meta={`${task.events?.length || 0} events`}
+          />
+          {(task.events || []).map((event) => (
+            <article
+              className="rounded-lg border border-slate-200 bg-white p-3"
+              key={event.id}
+            >
+              <span className="text-xs font-extrabold uppercase text-slate-500">
+                {event.type}
+              </span>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                {event.message}
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <section className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+          <PanelHeading title="Final answer" meta={task.error ? "error" : "result"} />
+          <pre className="min-h-0 whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-sm leading-6 text-slate-50">
+            {task.error || task.final_answer || "Waiting for task output..."}
+          </pre>
+        </section>
+      </div>
+    </section>
   );
 }
 

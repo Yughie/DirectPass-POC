@@ -37,6 +37,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("Main navigation", app_source)
         self.assertIn("navigationItems", app_source)
         self.assertIn('label: "Chat"', app_source)
+        self.assertIn('label: "Tasks"', app_source)
         self.assertIn('label: "Skills"', app_source)
         self.assertIn('label: "Activity"', app_source)
         self.assertIn("handleLogout", app_source)
@@ -59,6 +60,23 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("disabled={isSending}", app_source)
         self.assertIn("SkillsPage", app_source)
         self.assertIn("ActivityPage", app_source)
+
+    def test_task_dashboard_defines_durable_task_controls(self) -> None:
+        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+
+        self.assertIn("TaskDashboardPage", app_source)
+        self.assertIn("Task dashboard", app_source)
+        self.assertIn("New durable task", app_source)
+        self.assertIn("Task mode selector", app_source)
+        self.assertIn("Task detail", app_source)
+        self.assertIn("Task events", app_source)
+        self.assertIn("Event timeline", app_source)
+        self.assertIn("Final answer", app_source)
+        self.assertIn("Start task", app_source)
+        self.assertIn("Cancel task", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/tasks`", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/tasks/${taskId}/cancel`", app_source)
+        self.assertIn("method: \"POST\"", app_source)
 
     def test_app_uses_tailwind_for_login_chat_and_composer_regions(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")

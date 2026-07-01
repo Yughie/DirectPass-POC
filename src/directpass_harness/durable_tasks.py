@@ -1,0 +1,439 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import secrets
+import threading
+from typing import Any, Literal, Protocol
+
+from directpass_harness.response_connector import SseEvent
+
+
+TaskMode = Literal["research", "code"]
+TaskStatus = Literal[
+    "queued",
+    "running",
+    "waiting_for_approval",
+    "completed",
+    "failed",
+    "cancelled",
+]
+TERMINAL_STATUSES: frozenset[TaskStatus] = frozenset({"completed", "failed", "cancelled"})
+
+
+@dataclass(frozen=True)
+class TaskEvent:
+    id: str
+    task_id: str
+    type: str
+    message: str
+    created_at: str
+    data: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "task_id": self.task_id,
+            "type": self.type,
+            "message": self.message,
+            "created_at": self.created_at,
+            "data": dict(self.data),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "TaskEvent":
+        data = payload.get("data", {})
+        return cls(
+            id=str(payload["id"]),
+            task_id=str(payload["task_id"]),
+            type=str(payload["type"]),
+            message=str(payload["message"]),
+            created_at=str(payload["created_at"]),
+            data=data if isinstance(data, dict) else {},
+        )
+
+
+@dataclass(frozen=True)
+class TaskRecord:
+    id: str
+    mode: TaskMode
+    prompt: str
+    status: TaskStatus
+    created_at: str
+    updated_at: str
+    context: Mapping[str, Any] = field(default_factory=dict)
+    events: tuple[TaskEvent, ...] = ()
+    final_answer: str | None = None
+    error: str | None = None
+    previous_response_id: str | None = None
+    conversation_id: str | None = None
+    cancel_requested: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "mode": self.mode,
+            "prompt": self.prompt,
+            "status": self.status,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "context": dict(self.context),
+            "events": [event.to_dict() for event in self.events],
+            "final_answer": self.final_answer,
+            "error": self.error,
+            "previous_response_id": self.previous_response_id,
+            "conversation_id": self.conversation_id,
+            "cancel_requested": self.cancel_requested,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "TaskRecord":
+        context = payload.get("context", {})
+        return cls(
+            id=str(payload["id"]),
+            mode=_coerce_mode(payload.get("mode")),
+            prompt=str(payload["prompt"]),
+            status=_coerce_status(payload.get("status")),
+            created_at=str(payload["created_at"]),
+            updated_at=str(payload["updated_at"]),
+            context=context if isinstance(context, dict) else {},
+            events=tuple(
+                TaskEvent.from_dict(event)
+                for event in payload.get("events", [])
+                if isinstance(event, dict)
+            ),
+            final_answer=_optional_str(payload.get("final_answer")),
+            error=_optional_str(payload.get("error")),
+            previous_response_id=_optional_str(payload.get("previous_response_id")),
+            conversation_id=_optional_str(payload.get("conversation_id")),
+            cancel_requested=bool(payload.get("cancel_requested", False)),
+        )
+
+
+@dataclass(frozen=True)
+class ToolApprovalRequest:
+    id: str
+    task_id: str
+    tool_name: str
+    arguments: Mapping[str, Any]
+    reason: str
+
+
+@dataclass(frozen=True)
+class ToolExecutionResult:
+    approval_id: str
+    tool_name: str
+    ok: bool
+    content: str
+    error: str | None = None
+
+
+class TaskStore(Protocol):
+    def create_task(
+        self,
+        *,
+        mode: TaskMode,
+        prompt: str,
+        context: Mapping[str, Any] | None = None,
+    ) -> TaskRecord:
+        """Persist a queued task."""
+
+    def list_tasks(self, *, limit: int = 50) -> tuple[TaskRecord, ...]:
+        """Return recent tasks."""
+
+    def get_task(self, task_id: str) -> TaskRecord | None:
+        """Return one task if it exists."""
+
+    def update_task(self, task_id: str, **changes: Any) -> TaskRecord:
+        """Apply task-level changes."""
+
+    def append_event(
+        self,
+        task_id: str,
+        *,
+        event_type: str,
+        message: str,
+        data: Mapping[str, Any] | None = None,
+    ) -> TaskRecord:
+        """Append an event and refresh updated_at."""
+
+
+class ModelProvider(Protocol):
+    def stream_task(self, task: TaskRecord) -> Iterable[SseEvent]:
+        """Stream model events for a durable task."""
+
+
+class FileTaskStore:
+    """Small JSON-backed task ledger for local durable task runs."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.RLock()
+
+    def create_task(
+        self,
+        *,
+        mode: TaskMode,
+        prompt: str,
+        context: Mapping[str, Any] | None = None,
+    ) -> TaskRecord:
+        clean_prompt = prompt.strip()
+        if not clean_prompt:
+            raise ValueError("prompt must not be empty")
+        task = TaskRecord(
+            id=f"task_{secrets.token_urlsafe(8)}",
+            mode=_coerce_mode(mode),
+            prompt=clean_prompt,
+            status="queued",
+            created_at=utc_now(),
+            updated_at=utc_now(),
+            context=dict(context or {}),
+        )
+        with self._lock:
+            tasks = self._read_tasks()
+            tasks[task.id] = task
+            self._write_tasks(tasks)
+        return task
+
+    def list_tasks(self, *, limit: int = 50) -> tuple[TaskRecord, ...]:
+        with self._lock:
+            tasks = sorted(
+                self._read_tasks().values(),
+                key=lambda task: task.created_at,
+                reverse=True,
+            )
+        return tuple(tasks[:limit])
+
+    def get_task(self, task_id: str) -> TaskRecord | None:
+        with self._lock:
+            return self._read_tasks().get(task_id)
+
+    def update_task(self, task_id: str, **changes: Any) -> TaskRecord:
+        with self._lock:
+            tasks = self._read_tasks()
+            task = tasks.get(task_id)
+            if task is None:
+                raise KeyError(task_id)
+            task = _replace_task(task, updated_at=utc_now(), **changes)
+            tasks[task_id] = task
+            self._write_tasks(tasks)
+            return task
+
+    def append_event(
+        self,
+        task_id: str,
+        *,
+        event_type: str,
+        message: str,
+        data: Mapping[str, Any] | None = None,
+    ) -> TaskRecord:
+        with self._lock:
+            tasks = self._read_tasks()
+            task = tasks.get(task_id)
+            if task is None:
+                raise KeyError(task_id)
+            event = TaskEvent(
+                id=f"evt_{secrets.token_urlsafe(8)}",
+                task_id=task_id,
+                type=event_type,
+                message=message,
+                created_at=utc_now(),
+                data=dict(data or {}),
+            )
+            task = _replace_task(
+                task,
+                events=(*task.events, event),
+                updated_at=event.created_at,
+            )
+            tasks[task_id] = task
+            self._write_tasks(tasks)
+            return task
+
+    def request_cancel(self, task_id: str) -> TaskRecord:
+        task = self.get_task(task_id)
+        if task is None:
+            raise KeyError(task_id)
+        if task.status in TERMINAL_STATUSES:
+            return task
+        updated = self.update_task(task_id, cancel_requested=True, status="cancelled")
+        return self.append_event(
+            task_id,
+            event_type="task.cancelled",
+            message="Cancellation requested.",
+            data={"status": updated.status},
+        )
+
+    def _read_tasks(self) -> dict[str, TaskRecord]:
+        if not self.path.exists():
+            return {}
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        raw_tasks = payload.get("tasks", {})
+        if not isinstance(raw_tasks, dict):
+            return {}
+        return {
+            task_id: TaskRecord.from_dict(raw_task)
+            for task_id, raw_task in raw_tasks.items()
+            if isinstance(raw_task, dict)
+        }
+
+    def _write_tasks(self, tasks: Mapping[str, TaskRecord]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "tasks": {
+                task_id: task.to_dict()
+                for task_id, task in sorted(tasks.items(), key=lambda item: item[0])
+            }
+        }
+        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+class DurableTaskWorker:
+    """Runs durable tasks in one background lane."""
+
+    def __init__(self, *, store: FileTaskStore, provider: ModelProvider) -> None:
+        self.store = store
+        self.provider = provider
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="directpass-task")
+        self._futures: dict[str, Future[None]] = {}
+        self._lock = threading.Lock()
+
+    def submit(self, task_id: str) -> None:
+        with self._lock:
+            if task_id in self._futures:
+                return
+            self._futures[task_id] = self._executor.submit(self._run_task, task_id)
+
+    def _run_task(self, task_id: str) -> None:
+        try:
+            task = self.store.get_task(task_id)
+            if task is None or task.status in TERMINAL_STATUSES:
+                return
+            self.store.update_task(task_id, status="running")
+            self.store.append_event(
+                task_id,
+                event_type="task.started",
+                message=f"{task.mode.title()} task started.",
+                data={"mode": task.mode},
+            )
+            answer_parts: list[str] = []
+            latest_response_id: str | None = None
+            for event in self.provider.stream_task(task):
+                current = self.store.get_task(task_id)
+                if current is None or current.cancel_requested or current.status == "cancelled":
+                    self.store.update_task(task_id, status="cancelled", cancel_requested=True)
+                    self.store.append_event(
+                        task_id,
+                        event_type="task.cancelled",
+                        message="Task stopped before completion.",
+                    )
+                    return
+                payload = _json_payload(event)
+                delta = _extract_delta(event, payload)
+                if delta:
+                    answer_parts.append(delta)
+                    self.store.append_event(
+                        task_id,
+                        event_type="model.delta",
+                        message=delta,
+                        data={"event": event.event},
+                    )
+                response_id = _extract_response_id(payload)
+                if response_id:
+                    latest_response_id = response_id
+                    self.store.append_event(
+                        task_id,
+                        event_type="model.completed",
+                        message="Model response completed.",
+                        data={"response_id": response_id},
+                    )
+            final_answer = "".join(answer_parts).strip()
+            self.store.update_task(
+                task_id,
+                status="completed",
+                final_answer=final_answer,
+                previous_response_id=latest_response_id,
+            )
+            self.store.append_event(
+                task_id,
+                event_type="task.completed",
+                message="Task completed.",
+                data={"response_id": latest_response_id},
+            )
+        except Exception as exc:
+            try:
+                self.store.update_task(task_id, status="failed", error=str(exc))
+                self.store.append_event(
+                    task_id,
+                    event_type="task.failed",
+                    message=str(exc),
+                )
+            except Exception:
+                pass
+        finally:
+            with self._lock:
+                self._futures.pop(task_id, None)
+
+
+def task_to_public_dict(task: TaskRecord) -> dict[str, Any]:
+    return task.to_dict()
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _replace_task(task: TaskRecord, **changes: Any) -> TaskRecord:
+    return replace(task, **changes)
+
+
+def _coerce_mode(value: Any) -> TaskMode:
+    if value not in {"research", "code"}:
+        raise ValueError("mode must be research or code")
+    return value
+
+
+def _coerce_status(value: Any) -> TaskStatus:
+    if value not in {
+        "queued",
+        "running",
+        "waiting_for_approval",
+        "completed",
+        "failed",
+        "cancelled",
+    }:
+        raise ValueError("unknown task status")
+    return value
+
+
+def _optional_str(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _json_payload(event: SseEvent) -> Mapping[str, Any]:
+    try:
+        payload = event.json()
+    except Exception:
+        return {"text": event.data}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _extract_delta(event: SseEvent, payload: Mapping[str, Any]) -> str:
+    if event.event != "response.output_text.delta" and payload.get("type") != "response.output_text.delta":
+        if isinstance(payload.get("text"), str):
+            return str(payload["text"])
+        return ""
+    delta = payload.get("delta")
+    return delta if isinstance(delta, str) else ""
+
+
+def _extract_response_id(payload: Mapping[str, Any]) -> str | None:
+    response = payload.get("response")
+    if isinstance(response, dict) and isinstance(response.get("id"), str):
+        return response["id"]
+    if payload.get("type") == "response.completed" and isinstance(payload.get("id"), str):
+        return payload["id"]
+    return None

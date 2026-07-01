@@ -1,0 +1,49 @@
+{
+  "id": "F21_DURABLE_TASKS",
+  "title": "Add Durable Task Runtime",
+  "status": "completed",
+  "goal": "Introduce a durable long-running task runtime for research and code-generation modes while preserving the existing ChatGPT account backed chat path.",
+  "requirements": [
+    "Create and activate a harness task for the durable task runtime.",
+    "Add persistent task records with queued, running, waiting_for_approval, completed, failed, and cancelled statuses.",
+    "Persist task prompt, mode, status, events, final answer, errors, timestamps, context, and linked conversation identifiers.",
+    "Add a one-at-a-time background worker that continues after frontend disconnects.",
+    "Add backend task endpoints for create, list, detail, cancel, and event streaming.",
+    "Wrap the existing ChatGPT/Codex streaming path behind a model provider interface for task execution.",
+    "Add frontend task dashboard and task detail views for research and code tasks.",
+    "Keep the existing /api/chat/stream behavior intact for compatibility.",
+    "Add focused tests for task storage, API behavior, provider integration, and frontend affordances.",
+    "Verify the task with the configured verification command."
+  ],
+  "allowed_paths": [
+    ".agents/state/session_map.json",
+    ".agents/state/active_task.json",
+    ".agents/tasks/F21_DURABLE_TASKS.json",
+    ".agents/state/directpass_tasks.json",
+    "agent_harness/app.py",
+    "src/directpass_harness/__init__.py",
+    "src/directpass_harness/durable_tasks.py",
+    "frontend/src/App.jsx",
+    "frontend/src/styles.css",
+    "tests/test_durable_tasks.py",
+    "tests/test_state_api.py",
+    "tests/test_frontend_dashboard.py",
+    "notes/F21_DURABLE_TASKS.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "The active harness task is F21_DURABLE_TASKS while implementation is in progress.",
+    "Task records and events persist in a JSON store and can be replayed after creation.",
+    "Task APIs support create, list, detail, cancel, and SSE event streaming.",
+    "The worker processes one task at a time and records progress, deltas, completion, failures, and cancellation.",
+    "Research and code modes use mode-specific instructions through a model provider abstraction.",
+    "The frontend exposes a task dashboard, task detail view, mode selection, cancellation, and status/event display.",
+    "Existing login and /api/chat/stream compatibility tests continue to pass.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "No active task was present when this implementation began, so this task was created to satisfy the repository WIP rule.",
+    "Scope is limited to the durable task runtime milestone, not full browser research, citations, or write-capable code tools."
+  ],
+  "last_verified_at": "2026-07-01T08:51:32.702766+00:00"
+}

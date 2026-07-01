@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import sys
+import time
 from typing import Any
 from urllib import parse, request
 
@@ -117,14 +118,20 @@ from directpass_harness import (
     ContextMessage,
     DirectPassNetworkClient,
     DirectPassNetworkError,
+    DurableTaskWorker,
+    FileTaskStore,
     FilePkceTokenStore,
+    ModelProvider,
     PkceStorageError,
     SseEvent,
+    TaskRecord,
+    task_to_public_dict,
 )
 
 
 SESSION_MAP = ROOT / ".agents" / "state" / "session_map.json"
 TOKEN_STORE = ROOT / ".agents" / "state" / "auth_tokens.json"
+TASK_STORE = ROOT / ".agents" / "state" / "directpass_tasks.json"
 DEFAULT_AUTHORIZATION_URL = "https://auth.openai.com/oauth/authorize"
 DEFAULT_TOKEN_URL = "https://auth.openai.com/oauth/token"
 DEFAULT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -139,6 +146,21 @@ CHAT_INSTRUCTIONS = (
     "by previous_response_id, and when asked what tools are available, explain the "
     "registered local tools by name and purpose."
 )
+TASK_MODE_INSTRUCTIONS = {
+    "research": (
+        "You are DirectPass Research, a long-running research assistant in a local "
+        "harness. Break the question into visible steps, reason carefully from the "
+        "available context, call out limitations, and end with a concise structured "
+        "report. Do not invent citations when no browsing/source tool is available."
+    ),
+    "code": (
+        "You are DirectPass Code, a code-generation assistant in a local harness. "
+        "Inspect the provided request, propose a safe implementation path, describe "
+        "files or commands that would be needed, and provide code-oriented guidance. "
+        "Do not claim filesystem edits or verification were performed unless tool "
+        "results prove it."
+    ),
+}
 LOCAL_TOOL_DEFINITIONS = [
     {
         "type": "function",
@@ -195,6 +217,28 @@ chat_network_client = DirectPassNetworkClient(
     connector=CodexResponsesConnector(),
 )
 chat_previous_response_support: dict[str, bool] = {}
+
+
+class ChatGptTaskProvider:
+    """Adapts durable task execution to the existing ChatGPT account connector."""
+
+    def __init__(self, network_client: DirectPassNetworkClient) -> None:
+        self.network_client = network_client
+
+    def stream_task(self, task: TaskRecord):
+        subject = task_subject(task)
+        account_id = task_account_id(task)
+        payload = task_request_payload(task)
+        yield from self.network_client.stream_user_request(
+            subject=subject,
+            account_id=account_id,
+            payload=payload,
+        )
+
+
+task_store = FileTaskStore(TASK_STORE)
+task_provider: ModelProvider = ChatGptTaskProvider(chat_network_client)
+task_worker = DurableTaskWorker(store=task_store, provider=task_provider)
 
 
 class ToolMetricsHub:
@@ -315,6 +359,48 @@ def chat_subject(payload: dict[str, Any]) -> str:
 def chat_account_id(payload: dict[str, Any]) -> str | None:
     account_id = payload.get("account_id") or payload.get("chatgpt_account_id")
     return account_id if isinstance(account_id, str) and account_id else None
+
+
+def task_subject(task: TaskRecord) -> str:
+    subject = task.context.get("subject") or task.context.get("chat_subject")
+    return subject if isinstance(subject, str) and subject else DEFAULT_CHAT_SUBJECT
+
+
+def task_account_id(task: TaskRecord) -> str | None:
+    account_id = task.context.get("account_id") or task.context.get("chatgpt_account_id")
+    return account_id if isinstance(account_id, str) and account_id else None
+
+
+def task_request_payload(task: TaskRecord) -> dict[str, Any]:
+    prompt = task_prompt(task)
+    payload: dict[str, Any] = {
+        "model": "gpt-5.5",
+        "instructions": TASK_MODE_INSTRUCTIONS[task.mode],
+        "input": [user_input_item(prompt)],
+        "tools": LOCAL_TOOL_DEFINITIONS,
+        "tool_choice": "auto",
+        "parallel_tool_calls": True,
+        "stream": True,
+        "store": False,
+    }
+    previous_response_id = task.context.get("previous_response_id")
+    if isinstance(previous_response_id, str) and previous_response_id:
+        payload["previous_response_id"] = previous_response_id
+    return payload
+
+
+def task_prompt(task: TaskRecord) -> str:
+    if task.mode == "research":
+        return (
+            "Run this as a durable research task.\n\n"
+            f"Research question:\n{task.prompt}\n\n"
+            "Return: progress-aware reasoning, key findings, limitations, and next steps."
+        )
+    return (
+        "Run this as a durable code-generation task for the local DirectPass workspace.\n\n"
+        f"Request:\n{task.prompt}\n\n"
+        "Return: implementation approach, files likely involved, risks, and verification plan."
+    )
 
 
 def compact_chat_payload(
@@ -613,6 +699,87 @@ def auth_callback_listener(code: str, state: str) -> HTMLResponse:
 @app.post("/api/chat/stream")
 def api_chat_stream(payload: dict[str, Any]) -> StreamingResponse:
     return StreamingResponse(chat_stream_lines(payload), media_type="text/event-stream")
+
+
+@app.post("/api/tasks")
+def api_create_task(payload: dict[str, Any]) -> dict[str, Any]:
+    mode = payload.get("mode", "research")
+    prompt = payload.get("prompt") or payload.get("message") or ""
+    context = payload.get("context")
+    if not isinstance(context, dict):
+        context = {}
+    if "subject" in payload and "subject" not in context:
+        context["subject"] = payload["subject"]
+    if "account_id" in payload and "account_id" not in context:
+        context["account_id"] = payload["account_id"]
+    task = task_store.create_task(mode=mode, prompt=str(prompt), context=context)
+    task_store.append_event(
+        task.id,
+        event_type="task.queued",
+        message=f"{task.mode.title()} task queued.",
+        data={"mode": task.mode},
+    )
+    task_worker.submit(task.id)
+    stored = task_store.get_task(task.id) or task
+    return task_to_public_dict(stored)
+
+
+@app.get("/api/tasks")
+def api_list_tasks(limit: int = 50) -> dict[str, Any]:
+    return {
+        "tasks": [
+            task_to_public_dict(task)
+            for task in task_store.list_tasks(limit=limit)
+        ]
+    }
+
+
+@app.get("/api/tasks/{task_id}")
+def api_get_task(task_id: str) -> dict[str, Any]:
+    task = task_store.get_task(task_id)
+    if task is None:
+        return {"error": "task not found", "task_id": task_id}
+    return task_to_public_dict(task)
+
+
+@app.post("/api/tasks/{task_id}/cancel")
+def api_cancel_task(task_id: str) -> dict[str, Any]:
+    try:
+        task = task_store.request_cancel(task_id)
+    except KeyError:
+        return {"error": "task not found", "task_id": task_id}
+    return task_to_public_dict(task)
+
+
+@app.get("/api/tasks/{task_id}/events")
+def api_task_events(task_id: str) -> StreamingResponse:
+    return StreamingResponse(task_event_stream_lines(task_id), media_type="text/event-stream")
+
+
+def task_event_stream_lines(task_id: str) -> Any:
+    seen: set[str] = set()
+    while True:
+        task = task_store.get_task(task_id)
+        if task is None:
+            event = SseEvent(
+                event="task.error",
+                data=json.dumps({"error": "task not found", "task_id": task_id}),
+            )
+            yield from sse_response_lines(event)
+            return
+        for task_event in task.events:
+            if task_event.id in seen:
+                continue
+            seen.add(task_event.id)
+            event = SseEvent(
+                event=task_event.type,
+                data=json.dumps(task_event.to_dict(), separators=(",", ":")),
+                event_id=task_event.id,
+            )
+            yield from sse_response_lines(event)
+        if task.status in {"completed", "failed", "cancelled"}:
+            return
+        time.sleep(0.25)
 
 
 @app.websocket("/api/stream")

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from agent_harness.app import app, metrics_hub, read_state
 from agent_harness import app as app_module
 from directpass_harness import CodexAPIError, FilePkceTokenStore, SseEvent
+from directpass_harness import FileTaskStore
 
 
 class StateApiTest(unittest.TestCase):
@@ -266,6 +267,90 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(connected["event"], "connected")
         self.assertEqual(connected["active_task_id"], read_state()["active_task_id"])
         self.assertEqual(websocket.sent[1], metric)
+
+    def test_task_provider_builds_mode_specific_payload_for_chatgpt_connector(self) -> None:
+        class FakeNetworkClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"task reply"}',
+                    )
+                ]
+
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(
+                mode="code",
+                prompt="Implement durable tasks",
+                context={
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "previous_response_id": "resp_previous",
+                },
+            )
+            client = FakeNetworkClient()
+            provider = app_module.ChatGptTaskProvider(client)
+
+            events = list(provider.stream_task(task))
+
+        self.assertEqual(events[0].event, "response.output_text.delta")
+        self.assertEqual(client.calls[0]["subject"], "user-123")
+        self.assertEqual(client.calls[0]["account_id"], "account-1")
+        payload = client.calls[0]["payload"]
+        self.assertIn("DirectPass Code", payload["instructions"])
+        self.assertIn("durable code-generation task", payload["input"][0]["content"][0]["text"])
+        self.assertEqual(payload["previous_response_id"], "resp_previous")
+        self.assertEqual(payload["tool_choice"], "auto")
+
+    def test_task_apis_create_list_detail_cancel_and_stream_events(self) -> None:
+        class FakeWorker:
+            def __init__(self) -> None:
+                self.submitted = []
+
+            def submit(self, task_id: str) -> None:
+                self.submitted.append(task_id)
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.task_store
+            original_worker = app_module.task_worker
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            worker = FakeWorker()
+            app_module.task_store = store
+            app_module.task_worker = worker
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "task_worker", original_worker)
+
+            created = app_module.api_create_task(
+                {
+                    "mode": "research",
+                    "prompt": "Research long-running tasks",
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                }
+            )
+            listed = app_module.api_list_tasks()
+            detail = app_module.api_get_task(created["id"])
+            cancelled = app_module.api_cancel_task(created["id"])
+            response = app_module.api_task_events(created["id"])
+            if hasattr(response.body_iterator, "__aiter__"):
+                lines = asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                lines = list(response.body_iterator)
+
+        self.assertEqual(worker.submitted, [created["id"]])
+        self.assertEqual(created["mode"], "research")
+        self.assertEqual(created["status"], "queued")
+        self.assertEqual(listed["tasks"][0]["id"], created["id"])
+        self.assertEqual(detail["context"]["subject"], "user-123")
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertEqual(response.media_type, "text/event-stream")
+        self.assertIn("event: task.queued\n", lines)
+        self.assertIn("event: task.cancelled\n", lines)
 
     def test_chat_stream_retries_with_manual_history_after_previous_response_id_rejection(self) -> None:
         class FallbackChatClient:
