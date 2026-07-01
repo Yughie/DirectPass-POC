@@ -1,0 +1,43 @@
+{
+  "id": "F20_APP_SHELL_UI",
+  "title": "Modernize App Shell UI",
+  "status": "completed",
+  "goal": "Improve the overall page UI with a modern responsive application shell, better chat content management, side navigation for multiple pages, and a logout button.",
+  "requirements": [
+    "Create and activate a harness task for the app shell UI redesign.",
+    "Replace the simple chat page with a modern responsive app layout.",
+    "Add side navigation with Chat, Skills, and Activity sections.",
+    "Keep the existing chat send and streaming behavior intact.",
+    "Improve chatbox responsiveness and content management for transcript, status, assistant stream, and composer areas.",
+    "Add a visible logout button that returns the user to the login screen and resets transient chat state.",
+    "Preserve the existing login and PKCE connect flow.",
+    "Update focused frontend assertions for the new app shell and navigation.",
+    "Verify the task with the configured verification command."
+  ],
+  "allowed_paths": [
+    ".agents/state/session_map.json",
+    ".agents/state/active_task.json",
+    ".agents/tasks/F20_APP_SHELL_UI.json",
+    "frontend/src/App.jsx",
+    "frontend/src/styles.css",
+    "tests/test_frontend_dashboard.py",
+    "notes/F20_APP_SHELL_UI.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "The active harness task is F20_APP_SHELL_UI while implementation is in progress.",
+    "The authenticated app uses a responsive shell with side navigation.",
+    "Navigation exposes Chat, Skills, and Activity pages.",
+    "Chat remains functional with existing fetch, WebSocket, SSE parsing, and progress status behavior.",
+    "The chat layout manages transcript, assistant stream, status, and composer content cleanly on desktop and mobile.",
+    "Logout is visible in the app shell and returns to the login view while clearing transient chat state.",
+    "Focused frontend assertions cover the app shell, navigation, logout, and responsive styling.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "No active task was present when this user goal was resumed, so this task was created to satisfy the repository WIP rule.",
+    "Scope is limited to the frontend app shell and focused dashboard assertions.",
+    "Verified with .\\make.bat test, npm.cmd run build, and browser inspection at desktop and 390px mobile widths."
+  ],
+  "last_verified_at": "2026-07-01T12:17:21.9429412+08:00"
+}

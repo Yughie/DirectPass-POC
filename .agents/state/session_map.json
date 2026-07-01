@@ -127,6 +127,18 @@
       "status": "completed",
       "task_ref": ".agents/tasks/F18.json",
       "last_verified_at": "2026-06-30T06:54:13.1793525Z"
+    },
+    {
+      "id": "F19_CHAT_STATUS",
+      "status": "completed",
+      "task_ref": ".agents/tasks/F19_CHAT_STATUS.json",
+      "last_verified_at": "2026-07-01T12:07:39.6170972+08:00"
+    },
+    {
+      "id": "F20_APP_SHELL_UI",
+      "status": "completed",
+      "task_ref": ".agents/tasks/F20_APP_SHELL_UI.json",
+      "last_verified_at": "2026-07-01T12:17:21.9429412+08:00"
     }
   ]
 }

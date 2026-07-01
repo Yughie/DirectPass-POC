@@ -10,10 +10,15 @@ FRONTEND = ROOT / "frontend"
 class FrontendDashboardTest(unittest.TestCase):
     def test_frontend_is_vite_react_application(self) -> None:
         package = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))
+        vite_config = (FRONTEND / "vite.config.js").read_text(encoding="utf-8")
 
         self.assertEqual(package["scripts"]["dev"], "vite --host 127.0.0.1")
         self.assertIn("react", package["dependencies"])
         self.assertIn("vite", package["dependencies"])
+        self.assertIn("tailwindcss", package["devDependencies"])
+        self.assertIn("@tailwindcss/vite", package["devDependencies"])
+        self.assertIn('import tailwindcss from "@tailwindcss/vite"', vite_config)
+        self.assertIn("plugins: [react(), tailwindcss()]", vite_config)
 
     def test_login_screen_triggers_pkce_flow(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
@@ -22,11 +27,20 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("Login Screen", app_source)
         self.assertIn("Connect ChatGPT Account", app_source)
         self.assertIn("beginPkceFlow", app_source)
+        self.assertIn("openApp", app_source)
         self.assertIn("window.location.assign(`${apiOrigin}/api/auth/start`)", app_source)
 
     def test_chatbox_view_defines_input_and_streaming_panel(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
 
+        self.assertIn("DirectPass application shell", app_source)
+        self.assertIn("Main navigation", app_source)
+        self.assertIn("navigationItems", app_source)
+        self.assertIn('label: "Chat"', app_source)
+        self.assertIn('label: "Skills"', app_source)
+        self.assertIn('label: "Activity"', app_source)
+        self.assertIn("handleLogout", app_source)
+        self.assertIn("Logout", app_source)
         self.assertIn("Chatbox View", app_source)
         self.assertIn("Streaming text panel", app_source)
         self.assertIn("Live assistant response", app_source)
@@ -37,14 +51,38 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("parseSsePayloads", app_source)
         self.assertIn("extractAssistantText", app_source)
         self.assertIn("appendAssistantDelta", app_source)
+        self.assertIn("Message send progress", app_source)
+        self.assertIn("Sending request", app_source)
+        self.assertIn("Waiting for the model", app_source)
+        self.assertIn("Receiving response", app_source)
+        self.assertIn("Response complete", app_source)
+        self.assertIn("disabled={isSending}", app_source)
+        self.assertIn("SkillsPage", app_source)
+        self.assertIn("ActivityPage", app_source)
 
-    def test_app_styles_define_login_chat_and_composer_regions(self) -> None:
+    def test_app_uses_tailwind_for_login_chat_and_composer_regions(self) -> None:
+        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
         styles = (FRONTEND / "src" / "styles.css").read_text(encoding="utf-8")
 
-        self.assertIn(".login-panel", styles)
-        self.assertIn(".chat-layout", styles)
-        self.assertIn(".assistant-panel", styles)
-        self.assertIn(".composer", styles)
+        self.assertIn('@import "tailwindcss"', styles)
+        self.assertIn("const primaryButton", app_source)
+        self.assertIn("const panelClass", app_source)
+        self.assertIn("min-h-screen", app_source)
+        self.assertIn("lg:grid-cols-[280px_minmax(0,1fr)]", app_source)
+        self.assertIn("xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]", app_source)
+        self.assertIn("statusPillClass", app_source)
+        self.assertIn("PanelHeading", app_source)
+        self.assertIn("StatusMetric", app_source)
+
+    def test_chatbox_contents_are_scrollable_inside_panels(self) -> None:
+        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+
+        self.assertIn("lg:h-screen", app_source)
+        self.assertIn("lg:overflow-hidden", app_source)
+        self.assertIn("grid min-h-0 grid-rows-[auto_minmax(0,1fr)]", app_source)
+        self.assertIn("overflow-y-auto overscroll-contain", app_source)
+        self.assertIn("max-h-[46vh]", app_source)
+        self.assertIn("max-h-[38vh]", app_source)
 
 
 if __name__ == "__main__":

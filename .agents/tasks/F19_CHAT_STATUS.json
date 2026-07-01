@@ -1,0 +1,37 @@
+{
+  "id": "F19_CHAT_STATUS",
+  "title": "Improve Chat Send Progress Indication",
+  "status": "completed",
+  "goal": "Make the chat UI clearly indicate what is happening after a user sends a message, including request submission, waiting, streaming, completion, and failure states.",
+  "requirements": [
+    "Create and activate a harness task for the chat progress UI improvement.",
+    "Expose a human-readable send status in the chat UI.",
+    "Show the current behind-the-scenes step while a message is being sent or processed.",
+    "Disable duplicate sends while a request is in flight.",
+    "Preserve the existing chat request and streaming behavior.",
+    "Keep the change scoped to the chat frontend and focused tests.",
+    "Verify the task with the configured verification command."
+  ],
+  "allowed_paths": [
+    ".agents/state/session_map.json",
+    ".agents/state/active_task.json",
+    ".agents/tasks/F19_CHAT_STATUS.json",
+    "frontend/src/App.jsx",
+    "frontend/src/styles.css",
+    "tests/test_frontend_dashboard.py",
+    "notes/F19_CHAT_STATUS.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "The active harness task is F19_CHAT_STATUS while implementation is in progress.",
+    "Submitting a chat message surfaces visible status copy for sending, waiting, receiving, completed, and interrupted states.",
+    "The composer prevents duplicate submits while the current request is in flight.",
+    "The transcript includes a clear in-progress assistant placeholder before final assistant text arrives.",
+    "Focused frontend assertions cover the new progress UI elements.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "No active task was present when this user goal was received, so this task was created to satisfy the repository WIP rule."
+  ],
+  "last_verified_at": "2026-07-01T12:07:39.6170972+08:00"
+}

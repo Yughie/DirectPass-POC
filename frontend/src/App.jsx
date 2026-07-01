@@ -14,12 +14,60 @@ const initialMessages = [
   },
 ];
 
+const navigationItems = [
+  { id: "chat", label: "Chat", eyebrow: "Live request", glyph: "C" },
+  { id: "skills", label: "Skills", eyebrow: "Tool library", glyph: "S" },
+  { id: "activity", label: "Activity", eyebrow: "Run status", glyph: "A" },
+];
+
+const skillCards = [
+  {
+    title: "Browser auth",
+    status: "Ready",
+    description:
+      "Connects DirectPass to the ChatGPT account flow and keeps login handoff visible.",
+  },
+  {
+    title: "Streaming chat",
+    status: "Live",
+    description:
+      "Posts messages to the backend, reads assistant output, and updates the transcript.",
+  },
+  {
+    title: "Progress tracking",
+    status: "Active",
+    description:
+      "Shows every send step so long-running requests do not feel stuck.",
+  },
+];
+
+const activityItems = [
+  "Connection status updates from the chat stream.",
+  "Request progress moves through send, wait, receive, and complete.",
+  "Interrupted sends are surfaced in the transcript for quick diagnosis.",
+];
+
+const shellButton =
+  "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-extrabold transition focus:outline-none focus:ring-2 focus:ring-emerald-700 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70";
+const primaryButton = `${shellButton} bg-emerald-800 text-white shadow-sm shadow-emerald-950/20 hover:bg-emerald-900`;
+const secondaryButton = `${shellButton} border border-slate-200 bg-white text-slate-800 hover:border-emerald-200 hover:bg-emerald-50`;
+const panelClass =
+  "rounded-lg border border-slate-200 bg-white shadow-sm shadow-slate-900/5";
+
 function App() {
   const [view, setView] = useState(initialView);
+  const [activePage, setActivePage] = useState("chat");
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
   const [streamStatus, setStreamStatus] = useState("idle");
+  const [sendStatus, setSendStatus] = useState("idle");
   const [previousResponseId, setPreviousResponseId] = useState(null);
+
+  const isSending = ["sending", "waiting", "receiving"].includes(sendStatus);
+  const sendStatusDetails = sendStatusCopy[sendStatus];
+  const pageDetails =
+    navigationItems.find((item) => item.id === activePage) ??
+    navigationItems[0];
 
   const latestAssistantText = useMemo(
     () =>
@@ -31,7 +79,7 @@ function App() {
   );
 
   useEffect(() => {
-    if (view !== "chat") {
+    if (view !== "app") {
       return undefined;
     }
 
@@ -41,11 +89,15 @@ function App() {
       const payload = JSON.parse(event.data);
       const text = extractAssistantText(payload);
       if (text) {
+        setSendStatus("receiving");
         setMessages((current) => appendAssistantDelta(current, text));
       }
     };
     socket.onerror = () => setStreamStatus("interrupted");
-    socket.onclose = () => setStreamStatus((current) => (current === "interrupted" ? current : "closed"));
+    socket.onclose = () =>
+      setStreamStatus((current) =>
+        current === "interrupted" ? current : "closed",
+      );
 
     return () => socket.close();
   }, [view]);
@@ -54,10 +106,25 @@ function App() {
     window.location.assign(`${apiOrigin}/api/auth/start`);
   }
 
+  function openApp() {
+    setView("app");
+    setActivePage("chat");
+  }
+
+  function handleLogout() {
+    setView("login");
+    setActivePage("chat");
+    setMessages(initialMessages);
+    setDraft("");
+    setStreamStatus("idle");
+    setSendStatus("idle");
+    setPreviousResponseId(null);
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const prompt = draft.trim();
-    if (!prompt) {
+    if (!prompt || isSending) {
       return;
     }
     const userMessage = {
@@ -65,13 +132,11 @@ function App() {
       role: "user",
       content: prompt,
     };
-    const nextMessages = [
-      ...messages,
-      userMessage,
-    ];
+    const nextMessages = [...messages, userMessage];
     setMessages(nextMessages);
     setDraft("");
     setStreamStatus("waiting");
+    setSendStatus("sending");
     try {
       const response = await fetch(`${apiOrigin}/api/chat/stream`, {
         method: "POST",
@@ -87,7 +152,9 @@ function App() {
       if (!response.ok) {
         throw new Error(`chat stream failed: ${response.status}`);
       }
+      setSendStatus("waiting");
       const text = await response.text();
+      setSendStatus("receiving");
       for (const payload of parseSsePayloads(text)) {
         const responseId = extractCompletedResponseId(payload);
         if (responseId) {
@@ -95,80 +162,455 @@ function App() {
         }
         const assistantText = extractAssistantText(payload);
         if (assistantText) {
-          setMessages((current) => appendAssistantDelta(current, assistantText));
+          setMessages((current) =>
+            appendAssistantDelta(current, assistantText),
+          );
         }
       }
       setStreamStatus("complete");
+      setSendStatus("complete");
     } catch (error) {
       setStreamStatus("interrupted");
+      setSendStatus("interrupted");
       setMessages((current) =>
-        appendAssistantDelta(current, error instanceof Error ? error.message : "chat stream failed"),
+        appendAssistantDelta(
+          current,
+          error instanceof Error ? error.message : "chat stream failed",
+        ),
       );
     }
   }
 
   if (view === "login") {
     return (
-      <main className="app-shell login-view">
-        <section className="login-panel" aria-label="Login Screen">
-          <p className="eyebrow">DirectPass</p>
-          <h1>Connect ChatGPT</h1>
-          <button className="primary-action" type="button" onClick={beginPkceFlow}>
-            Connect ChatGPT Account
-          </button>
-          <button className="secondary-action" type="button" onClick={() => setView("chat")}>
-            Open chatbox
-          </button>
+      <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.18),transparent_32%),linear-gradient(135deg,#f8fafc,#eef7f2)] p-5 text-slate-950 sm:p-8">
+        <section
+          className="mx-auto grid min-h-[calc(100vh-40px)] max-w-6xl items-center"
+          aria-label="Login Screen"
+        >
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(360px,0.7fr)] lg:items-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-extrabold uppercase text-emerald-700">
+                DirectPass
+              </p>
+              <h1 className="mt-3 max-w-3xl text-4xl font-black leading-none tracking-normal text-slate-950 sm:text-6xl">
+                Connect ChatGPT
+              </h1>
+              <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">
+                Bring your account online, then manage chat requests, skills,
+                and activity from one composed operator workspace.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <button
+                  className={primaryButton}
+                  type="button"
+                  onClick={beginPkceFlow}
+                >
+                  Connect ChatGPT Account
+                </button>
+                <button
+                  className={secondaryButton}
+                  type="button"
+                  onClick={openApp}
+                >
+                  Open chatbox
+                </button>
+              </div>
+            </div>
+
+            <div className={`${panelClass} grid gap-5 p-5 sm:p-6`}>
+              <StatusMetric label="Auth handoff" value="PKCE ready" />
+              <StatusMetric label="Workspace" value="Chat, skills, activity" />
+              <StatusMetric label="Stream target" value={apiOrigin} />
+            </div>
+          </div>
         </section>
       </main>
     );
   }
 
   return (
-    <main className="app-shell chat-view">
-      <section className="chat-layout" aria-label="Chatbox View">
-        <header className="chat-header">
+    <main
+      className="grid min-h-screen bg-slate-100 text-slate-950 lg:h-screen lg:grid-cols-[280px_minmax(0,1fr)] lg:overflow-hidden"
+      aria-label="DirectPass application shell"
+    >
+      <aside
+        className="grid gap-6 bg-slate-950 p-4 text-white lg:min-h-0 lg:overflow-auto lg:grid-rows-[auto_1fr_auto] lg:p-5"
+        aria-label="Main navigation"
+      >
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-lg bg-emerald-200 text-sm font-black text-emerald-900">
+            DP
+          </span>
           <div>
-            <p className="eyebrow">DirectPass</p>
-            <h1>Chatbox</h1>
+            <p className="text-xs font-extrabold uppercase text-emerald-300">
+              DirectPass
+            </p>
+            <strong className="mt-0.5 block text-lg">Operator</strong>
           </div>
-          <span className={`stream-pill ${streamStatus}`}>{streamStatus}</span>
+        </div>
+
+        <nav className="grid content-start gap-2 sm:grid-cols-3 lg:grid-cols-1">
+          {navigationItems.map((item) => (
+            <button
+              className={`grid min-h-16 grid-cols-[36px_minmax(0,1fr)] items-center gap-3 rounded-lg px-3 text-left transition ${
+                activePage === item.id
+                  ? "bg-white text-slate-950 shadow-sm"
+                  : "bg-transparent text-slate-300 hover:bg-white/10 hover:text-white"
+              }`}
+              type="button"
+              onClick={() => setActivePage(item.id)}
+              key={item.id}
+            >
+              <span
+                className={`grid h-9 w-9 place-items-center rounded-lg text-sm font-black ${
+                  activePage === item.id
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-white/10 text-emerald-200"
+                }`}
+              >
+                {item.glyph}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-extrabold">
+                  {item.label}
+                </span>
+                <small className="block truncate text-xs opacity-70">
+                  {item.eyebrow}
+                </small>
+              </span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-[1fr_auto] sm:items-center lg:grid-cols-1">
+          <div>
+            <span
+              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-extrabold uppercase ${statusPillClass(
+                sendStatus,
+              )}`}
+            >
+              {sendStatusDetails.shortLabel}
+            </span>
+            <p className="mt-2 text-sm leading-5 text-slate-300">
+              {sendStatusDetails.label}
+            </p>
+          </div>
+          <button
+            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-white/15 bg-white/10 px-4 text-sm font-extrabold text-white transition hover:bg-white/20"
+            type="button"
+            onClick={handleLogout}
+          >
+            Logout
+          </button>
+        </div>
+      </aside>
+
+      <section className="grid min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-4 p-4 sm:p-5 lg:min-h-0 lg:overflow-hidden lg:p-6">
+        <header className={`${panelClass} flex min-h-28 items-center p-5`}>
+          <div>
+            <p className="text-xs font-extrabold uppercase text-emerald-700">
+              {pageDetails.eyebrow}
+            </p>
+            <h1 className="mt-1 text-3xl font-black leading-none tracking-normal text-slate-950 sm:text-5xl">
+              {pageDetails.label}
+            </h1>
+          </div>
         </header>
 
-        <section className="transcript" aria-label="Streaming text panel">
-          {messages.map((message) => (
-            <article className={`message ${message.role}`} key={message.id}>
-              <span>{message.role}</span>
-              <p>{message.content}</p>
-            </article>
-          ))}
-        </section>
-
-        <aside className="assistant-panel" aria-label="Live assistant response">
-          <h2>Assistant stream</h2>
-          <pre>{latestAssistantText}</pre>
-        </aside>
-
-        <form className="composer" onSubmit={handleSubmit}>
-          <label htmlFor="chat-input">Message</label>
-          <textarea
-            id="chat-input"
-            rows="3"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+        {activePage === "chat" ? (
+          <ChatPage
+            draft={draft}
+            isSending={isSending}
+            latestAssistantText={latestAssistantText}
+            messages={messages}
+            onDraftChange={setDraft}
+            onSubmit={handleSubmit}
+            sendStatus={sendStatus}
+            sendStatusDetails={sendStatusDetails}
           />
-          <button className="primary-action" type="submit">
-            Send
-          </button>
-        </form>
+        ) : null}
+        {activePage === "skills" ? <SkillsPage /> : null}
+        {activePage === "activity" ? (
+          <ActivityPage
+            sendStatusDetails={sendStatusDetails}
+            streamStatus={streamStatus}
+          />
+        ) : null}
       </section>
     </main>
   );
 }
 
+function ChatPage({
+  draft,
+  isSending,
+  latestAssistantText,
+  messages,
+  onDraftChange,
+  onSubmit,
+  sendStatus,
+  sendStatusDetails,
+}) {
+  return (
+    <section
+      className="grid min-h-0 gap-4 lg:h-full xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:grid-rows-[auto_minmax(0,1fr)_auto]"
+      aria-label="Chatbox View"
+    >
+      <section
+        className={`${panelClass} grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.95fr)] lg:items-center xl:col-span-2`}
+        aria-label="Message send progress"
+      >
+        <div>
+          <span className="block font-extrabold text-slate-900">
+            {sendStatusDetails.label}
+          </span>
+          <p className="mt-1 text-sm leading-6 text-slate-600">
+            {sendStatusDetails.description}
+          </p>
+        </div>
+        <ol className="grid list-none gap-2 p-0 sm:grid-cols-4">
+          {requestSteps.map((step) => (
+            <li
+              className={`grid min-h-11 place-items-center rounded-lg border px-3 py-2 text-center text-xs font-extrabold uppercase ${stepStatusClass(
+                step.id,
+                sendStatus,
+              )}`}
+              key={step.id}
+            >
+              {step.label}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section
+        className={`${panelClass} grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-4`}
+        aria-label="Streaming text panel"
+      >
+        <PanelHeading
+          title="Conversation"
+          meta={`${messages.length} messages`}
+        />
+        <div className="grid min-h-0 max-h-[46vh] content-start gap-3 overflow-y-auto overscroll-contain pr-1 lg:max-h-none">
+          {messages.map((message) => (
+            <article
+              className={`grid max-w-[min(82%,680px)] gap-1.5 rounded-lg px-3.5 py-3 leading-6 ${
+                message.role === "user"
+                  ? "justify-self-end bg-amber-100 text-slate-950"
+                  : "justify-self-start bg-emerald-50 text-slate-900"
+              }`}
+              key={message.id}
+            >
+              <span className="text-xs font-extrabold uppercase text-slate-500">
+                {message.role}
+              </span>
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            </article>
+          ))}
+          {isSending ? (
+            <article
+              className="grid max-w-[min(82%,680px)] justify-self-start gap-1.5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50 px-3.5 py-3 leading-6 text-emerald-950"
+              aria-live="polite"
+            >
+              <span className="text-xs font-extrabold uppercase text-emerald-700">
+                assistant
+              </span>
+              <p>{sendStatusDetails.placeholder}</p>
+            </article>
+          ) : null}
+        </div>
+      </section>
+
+      <aside
+        className={`${panelClass} grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-4 xl:row-span-2`}
+        aria-label="Live assistant response"
+      >
+        <PanelHeading title="Assistant stream" meta="Live text" />
+        <pre className="min-h-0 max-h-[38vh] overflow-y-auto overscroll-contain whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-sm leading-6 text-slate-50 lg:max-h-none">
+          {latestAssistantText ||
+            "Assistant output will appear here as it streams."}
+        </pre>
+      </aside>
+
+      <form
+        className={`${panelClass} grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_116px]`}
+        onSubmit={onSubmit}
+      >
+        <label
+          className="text-xs font-extrabold uppercase text-slate-600 sm:col-span-2"
+          htmlFor="chat-input"
+        >
+          Message
+        </label>
+        <textarea
+          className="min-h-24 w-full resize-y rounded-lg border border-slate-300 px-3 py-3 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+          id="chat-input"
+          rows="3"
+          value={draft}
+          onChange={(event) => onDraftChange(event.target.value)}
+          disabled={isSending}
+          placeholder="Ask DirectPass to run a request..."
+        />
+        <button className={primaryButton} type="submit" disabled={isSending}>
+          {isSending ? "Sending..." : "Send"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function SkillsPage() {
+  return (
+    <section
+      className="grid content-start gap-4 md:grid-cols-3"
+      aria-label="Skills page"
+    >
+      {skillCards.map((skill) => (
+        <article
+          className={`${panelClass} grid min-h-44 gap-4 p-5`}
+          key={skill.title}
+        >
+          <PanelHeading title={skill.title} meta={skill.status} />
+          <p className="leading-7 text-slate-600">{skill.description}</p>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function ActivityPage({ sendStatusDetails, streamStatus }) {
+  return (
+    <section
+      className={`${panelClass} grid content-start gap-5 p-5`}
+      aria-label="Activity page"
+    >
+      <div className="grid gap-3 md:grid-cols-2">
+        <StatusMetric label="Connection" value={streamStatus} />
+        <StatusMetric label="Request" value={sendStatusDetails.label} />
+      </div>
+      <ul className="grid gap-3 pl-5 leading-7 text-slate-600">
+        {activityItems.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PanelHeading({ title, meta }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-base font-black text-slate-950">{title}</h2>
+      <span className="text-xs font-extrabold uppercase text-slate-500">
+        {meta}
+      </span>
+    </div>
+  );
+}
+
+function StatusMetric({ label, value }) {
+  return (
+    <article className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <span className="text-xs font-extrabold uppercase text-slate-500">
+        {label}
+      </span>
+      <strong className="break-words text-slate-950">{value}</strong>
+    </article>
+  );
+}
+
 function initialView() {
   const params = new URLSearchParams(window.location.search);
-  return params.get("view") === "chat" || params.get("connected") === "1" ? "chat" : "login";
+  return params.get("view") === "chat" || params.get("connected") === "1"
+    ? "app"
+    : "login";
+}
+
+const requestSteps = [
+  { id: "sending", label: "Send request" },
+  { id: "waiting", label: "Wait for response" },
+  { id: "receiving", label: "Receive stream" },
+  { id: "complete", label: "Complete" },
+];
+
+const sendStatusCopy = {
+  idle: {
+    shortLabel: "ready",
+    label: "Ready to send",
+    description: "Your next message will be sent to the DirectPass backend.",
+    placeholder: "",
+  },
+  sending: {
+    shortLabel: "sending",
+    label: "Sending request",
+    description:
+      "DirectPass is packaging your message and posting it to the chat stream endpoint.",
+    placeholder: "Sending your message to the backend...",
+  },
+  waiting: {
+    shortLabel: "waiting",
+    label: "Waiting for the model",
+    description:
+      "The backend accepted the request and is waiting for assistant output.",
+    placeholder: "Waiting for the assistant to start responding...",
+  },
+  receiving: {
+    shortLabel: "receiving",
+    label: "Receiving response",
+    description:
+      "Assistant output is being read from the stream and added to the transcript.",
+    placeholder: "Receiving the assistant response...",
+  },
+  complete: {
+    shortLabel: "done",
+    label: "Response complete",
+    description:
+      "The last message finished successfully. You can send another message.",
+    placeholder: "",
+  },
+  interrupted: {
+    shortLabel: "needs attention",
+    label: "Request interrupted",
+    description:
+      "The last send did not complete. Review the assistant message for the error details.",
+    placeholder: "",
+  },
+};
+
+const stepOrder = requestSteps.map((step) => step.id);
+
+function stepStatusClass(stepId, sendStatus) {
+  const currentIndex = stepOrder.indexOf(sendStatus);
+  const stepIndex = stepOrder.indexOf(stepId);
+  if (sendStatus === "interrupted") {
+    return stepIndex <= 1
+      ? "border-rose-200 bg-rose-50 text-rose-800"
+      : "border-slate-200 bg-slate-50 text-slate-500";
+  }
+  if (currentIndex === -1) {
+    return "border-slate-200 bg-slate-50 text-slate-500";
+  }
+  if (stepIndex < currentIndex) {
+    return "border-emerald-200 bg-emerald-50 text-emerald-800";
+  }
+  if (stepIndex === currentIndex) {
+    return "border-amber-200 bg-amber-50 text-amber-800";
+  }
+  return "border-slate-200 bg-slate-50 text-slate-500";
+}
+
+function statusPillClass(sendStatus) {
+  if (sendStatus === "interrupted") {
+    return "bg-rose-100 text-rose-800";
+  }
+  if (sendStatus === "complete") {
+    return "bg-emerald-100 text-emerald-800";
+  }
+  if (["sending", "waiting", "receiving"].includes(sendStatus)) {
+    return "bg-amber-100 text-amber-800";
+  }
+  return "bg-slate-100 text-slate-700";
 }
 
 function extractAssistantText(payload) {
@@ -234,7 +676,10 @@ function appendAssistantDelta(messages, text) {
 }
 
 function extractCompletedResponseId(payload) {
-  if (payload.event !== "response.completed" && payload.type !== "response.completed") {
+  if (
+    payload.event !== "response.completed" &&
+    payload.type !== "response.completed"
+  ) {
     return "";
   }
   const response = payload.response;
