@@ -1,5 +1,5 @@
 {
-  "active_task_id": "F22_DURABLE_TASK_RECOVERY",
+  "active_task_id": null,
   "verified_completion_rate": 1.0,
   "tasks": [
     {
@@ -148,9 +148,9 @@
     },
     {
       "id": "F22_DURABLE_TASK_RECOVERY",
-      "status": "activated",
+      "status": "completed",
       "task_ref": ".agents/tasks/F22_DURABLE_TASK_RECOVERY.json",
-      "last_verified_at": null
+      "last_verified_at": "2026-07-04T03:03:12.806674+00:00"
     }
   ]
 }
