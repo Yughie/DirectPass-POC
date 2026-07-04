@@ -193,6 +193,7 @@ async def lifespan(app: FastAPI):
     )
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
+    recover_durable_tasks()
     try:
         yield
     finally:
@@ -239,6 +240,13 @@ class ChatGptTaskProvider:
 task_store = FileTaskStore(TASK_STORE)
 task_provider: ModelProvider = ChatGptTaskProvider(chat_network_client)
 task_worker = DurableTaskWorker(store=task_store, provider=task_provider)
+
+
+def recover_durable_tasks() -> tuple[str, ...]:
+    recovered = task_store.recover_interrupted_tasks()
+    for task in recovered:
+        task_worker.submit(task.id)
+    return tuple(task.id for task in recovered)
 
 
 class ToolMetricsHub:
@@ -749,6 +757,19 @@ def api_cancel_task(task_id: str) -> dict[str, Any]:
     except KeyError:
         return {"error": "task not found", "task_id": task_id}
     return task_to_public_dict(task)
+
+
+@app.post("/api/tasks/{task_id}/retry")
+def api_retry_task(task_id: str) -> dict[str, Any]:
+    try:
+        task = task_store.retry_failed_task(task_id)
+    except KeyError:
+        return {"error": "task not found", "task_id": task_id}
+    except ValueError:
+        return {"error": "task is not failed", "task_id": task_id}
+    task_worker.submit(task.id)
+    stored = task_store.get_task(task.id) or task
+    return task_to_public_dict(stored)
 
 
 @app.get("/api/tasks/{task_id}/events")

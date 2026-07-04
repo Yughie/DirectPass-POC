@@ -36,6 +36,50 @@ class DurableTaskTest(unittest.TestCase):
         self.assertEqual(reloaded.status, "cancelled")
         self.assertEqual([event.type for event in reloaded.events], ["task.queued", "task.cancelled"])
 
+    def test_file_task_store_persists_attempt_metadata(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(mode="research", prompt="Study retries")
+
+            updated = store.update_task(
+                task.id,
+                attempt_count=1,
+                max_attempts=3,
+                started_at="2026-07-04T00:00:00+00:00",
+                completed_at="2026-07-04T00:01:00+00:00",
+            )
+            reloaded = FileTaskStore(Path(tempdir) / "tasks.json").get_task(task.id)
+
+        self.assertEqual(updated.attempt_count, 1)
+        self.assertIsNotNone(reloaded)
+        assert reloaded is not None
+        self.assertEqual(reloaded.attempt_count, 1)
+        self.assertEqual(reloaded.max_attempts, 3)
+        self.assertEqual(reloaded.started_at, "2026-07-04T00:00:00+00:00")
+        self.assertEqual(reloaded.completed_at, "2026-07-04T00:01:00+00:00")
+
+    def test_store_recovers_queued_and_running_tasks_only(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            queued = store.create_task(mode="research", prompt="Queued")
+            running = store.create_task(mode="code", prompt="Running")
+            waiting = store.create_task(mode="code", prompt="Waiting")
+            failed = store.create_task(mode="research", prompt="Failed")
+            store.update_task(running.id, status="running")
+            store.update_task(waiting.id, status="waiting_for_approval")
+            store.update_task(failed.id, status="failed")
+
+            recovered = store.recover_interrupted_tasks()
+            recovered_running = store.get_task(running.id)
+            recovered_waiting = store.get_task(waiting.id)
+
+        self.assertCountEqual([task.id for task in recovered], [queued.id, running.id])
+        assert recovered_running is not None
+        assert recovered_waiting is not None
+        self.assertEqual(recovered_running.status, "queued")
+        self.assertIn("task.recovered", [event.type for event in recovered_running.events])
+        self.assertEqual(recovered_waiting.status, "waiting_for_approval")
+
     def test_worker_records_model_output_and_completion(self) -> None:
         class FakeProvider:
             def stream_task(self, task: TaskRecord):
@@ -83,7 +127,33 @@ class DurableTaskTest(unittest.TestCase):
 
         self.assertEqual(failed.status, "failed")
         self.assertEqual(failed.error, "provider unavailable")
+        self.assertEqual(failed.attempt_count, 2)
         self.assertEqual(failed.events[-1].type, "task.failed")
+
+    def test_worker_retries_provider_failure_until_success(self) -> None:
+        class FlakyProvider:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def stream_task(self, task: TaskRecord):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RuntimeError("temporary outage")
+                yield SseEvent(event="response.output_text.delta", data='{"delta":"recovered"}')
+
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(mode="research", prompt="Retry this")
+            provider = FlakyProvider()
+            worker = DurableTaskWorker(store=store, provider=provider)
+            worker.submit(task.id)
+
+            completed = wait_for_terminal(store, task.id)
+
+        self.assertEqual(completed.status, "completed")
+        self.assertEqual(completed.final_answer, "recovered")
+        self.assertEqual(completed.attempt_count, 2)
+        self.assertIn("task.retry_scheduled", [event.type for event in completed.events])
 
     def test_tool_contract_types_are_available_for_future_approval_flow(self) -> None:
         approval = ToolApprovalRequest(
@@ -110,7 +180,9 @@ def wait_for_terminal(store: FileTaskStore, task_id: str) -> TaskRecord:
         task = store.get_task(task_id)
         assert task is not None
         if task.status in {"completed", "failed", "cancelled"}:
-            return task
+            expected_event = f"task.{task.status}"
+            if expected_event in {event.type for event in task.events}:
+                return task
         time.sleep(0.01)
     raise AssertionError("task did not finish")
 

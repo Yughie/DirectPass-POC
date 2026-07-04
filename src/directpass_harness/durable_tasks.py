@@ -72,6 +72,10 @@ class TaskRecord:
     previous_response_id: str | None = None
     conversation_id: str | None = None
     cancel_requested: bool = False
+    attempt_count: int = 0
+    max_attempts: int = 2
+    started_at: str | None = None
+    completed_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +92,10 @@ class TaskRecord:
             "previous_response_id": self.previous_response_id,
             "conversation_id": self.conversation_id,
             "cancel_requested": self.cancel_requested,
+            "attempt_count": self.attempt_count,
+            "max_attempts": self.max_attempts,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
         }
 
     @classmethod
@@ -111,6 +119,10 @@ class TaskRecord:
             previous_response_id=_optional_str(payload.get("previous_response_id")),
             conversation_id=_optional_str(payload.get("conversation_id")),
             cancel_requested=bool(payload.get("cancel_requested", False)),
+            attempt_count=_optional_int(payload.get("attempt_count"), default=0),
+            max_attempts=max(1, _optional_int(payload.get("max_attempts"), default=2)),
+            started_at=_optional_str(payload.get("started_at")),
+            completed_at=_optional_str(payload.get("completed_at")),
         )
 
 
@@ -267,6 +279,58 @@ class FileTaskStore:
             data={"status": updated.status},
         )
 
+    def recover_interrupted_tasks(self) -> tuple[TaskRecord, ...]:
+        recovered: list[TaskRecord] = []
+        with self._lock:
+            tasks = self._read_tasks()
+            ordered_tasks = sorted(tasks.items(), key=lambda item: item[1].created_at)
+            for task_id, task in ordered_tasks:
+                if task.status == "queued":
+                    recovered.append(task)
+                    continue
+                if task.status == "running":
+                    event = TaskEvent(
+                        id=f"evt_{secrets.token_urlsafe(8)}",
+                        task_id=task_id,
+                        type="task.recovered",
+                        message="Task recovered after interrupted worker run.",
+                        created_at=utc_now(),
+                        data={"previous_status": "running", "status": "queued"},
+                    )
+                    task = _replace_task(
+                        task,
+                        status="queued",
+                        events=(*task.events, event),
+                        updated_at=event.created_at,
+                    )
+                    tasks[task_id] = task
+                    recovered.append(task)
+            self._write_tasks(tasks)
+        return tuple(recovered)
+
+    def retry_failed_task(self, task_id: str) -> TaskRecord:
+        task = self.get_task(task_id)
+        if task is None:
+            raise KeyError(task_id)
+        if task.status != "failed":
+            raise ValueError(task_id)
+        updated = self.update_task(
+            task_id,
+            status="queued",
+            error=None,
+            completed_at=None,
+            cancel_requested=False,
+        )
+        return self.append_event(
+            task_id,
+            event_type="task.retry_requested",
+            message="Manual retry requested.",
+            data={
+                "attempt_count": updated.attempt_count,
+                "max_attempts": updated.max_attempts,
+            },
+        )
+
     def _read_tasks(self) -> dict[str, TaskRecord]:
         if not self.path.exists():
             return {}
@@ -309,70 +373,105 @@ class DurableTaskWorker:
 
     def _run_task(self, task_id: str) -> None:
         try:
-            task = self.store.get_task(task_id)
-            if task is None or task.status in TERMINAL_STATUSES:
-                return
-            self.store.update_task(task_id, status="running")
-            self.store.append_event(
-                task_id,
-                event_type="task.started",
-                message=f"{task.mode.title()} task started.",
-                data={"mode": task.mode},
-            )
-            answer_parts: list[str] = []
-            latest_response_id: str | None = None
-            for event in self.provider.stream_task(task):
-                current = self.store.get_task(task_id)
-                if current is None or current.cancel_requested or current.status == "cancelled":
-                    self.store.update_task(task_id, status="cancelled", cancel_requested=True)
-                    self.store.append_event(
-                        task_id,
-                        event_type="task.cancelled",
-                        message="Task stopped before completion.",
-                    )
+            while True:
+                task = self.store.get_task(task_id)
+                if task is None or task.status in TERMINAL_STATUSES:
                     return
-                payload = _json_payload(event)
-                delta = _extract_delta(event, payload)
-                if delta:
-                    answer_parts.append(delta)
-                    self.store.append_event(
-                        task_id,
-                        event_type="model.delta",
-                        message=delta,
-                        data={"event": event.event},
-                    )
-                response_id = _extract_response_id(payload)
-                if response_id:
-                    latest_response_id = response_id
-                    self.store.append_event(
-                        task_id,
-                        event_type="model.completed",
-                        message="Model response completed.",
-                        data={"response_id": response_id},
-                    )
-            final_answer = "".join(answer_parts).strip()
-            self.store.update_task(
-                task_id,
-                status="completed",
-                final_answer=final_answer,
-                previous_response_id=latest_response_id,
-            )
-            self.store.append_event(
-                task_id,
-                event_type="task.completed",
-                message="Task completed.",
-                data={"response_id": latest_response_id},
-            )
-        except Exception as exc:
-            try:
-                self.store.update_task(task_id, status="failed", error=str(exc))
+                started_at = utc_now()
+                task = self.store.update_task(
+                    task_id,
+                    status="running",
+                    attempt_count=task.attempt_count + 1,
+                    started_at=started_at,
+                    completed_at=None,
+                    error=None,
+                )
                 self.store.append_event(
                     task_id,
-                    event_type="task.failed",
-                    message=str(exc),
+                    event_type="task.started",
+                    message=f"{task.mode.title()} task started.",
+                    data={
+                        "mode": task.mode,
+                        "attempt_count": task.attempt_count,
+                        "max_attempts": task.max_attempts,
+                    },
                 )
-            except Exception:
-                pass
+                try:
+                    answer_parts: list[str] = []
+                    latest_response_id: str | None = None
+                    for event in self.provider.stream_task(task):
+                        current = self.store.get_task(task_id)
+                        if current is None or current.cancel_requested or current.status == "cancelled":
+                            self.store.update_task(
+                                task_id,
+                                status="cancelled",
+                                cancel_requested=True,
+                                completed_at=utc_now(),
+                            )
+                            self.store.append_event(
+                                task_id,
+                                event_type="task.cancelled",
+                                message="Task stopped before completion.",
+                            )
+                            return
+                        payload = _json_payload(event)
+                        delta = _extract_delta(event, payload)
+                        if delta:
+                            answer_parts.append(delta)
+                            self.store.append_event(
+                                task_id,
+                                event_type="model.delta",
+                                message=delta,
+                                data={"event": event.event},
+                            )
+                        response_id = _extract_response_id(payload)
+                        if response_id:
+                            latest_response_id = response_id
+                            self.store.append_event(
+                                task_id,
+                                event_type="model.completed",
+                                message="Model response completed.",
+                                data={"response_id": response_id},
+                            )
+                    final_answer = "".join(answer_parts).strip()
+                    self.store.update_task(
+                        task_id,
+                        final_answer=final_answer,
+                        previous_response_id=latest_response_id,
+                    )
+                    self.store.append_event(
+                        task_id,
+                        event_type="task.completed",
+                        message="Task completed.",
+                        data={"response_id": latest_response_id},
+                    )
+                    self.store.update_task(task_id, status="completed", completed_at=utc_now())
+                    return
+                except Exception as exc:
+                    current = self.store.get_task(task_id)
+                    if current is not None and current.attempt_count < current.max_attempts:
+                        self.store.update_task(task_id, status="queued", error=str(exc))
+                        self.store.append_event(
+                            task_id,
+                            event_type="task.retry_scheduled",
+                            message=str(exc),
+                            data={
+                                "attempt_count": current.attempt_count,
+                                "max_attempts": current.max_attempts,
+                            },
+                        )
+                        continue
+                    try:
+                        self.store.update_task(task_id, error=str(exc))
+                        self.store.append_event(
+                            task_id,
+                            event_type="task.failed",
+                            message=str(exc),
+                        )
+                        self.store.update_task(task_id, status="failed", completed_at=utc_now())
+                    except Exception:
+                        pass
+                    return
         finally:
             with self._lock:
                 self._futures.pop(task_id, None)
@@ -411,6 +510,15 @@ def _coerce_status(value: Any) -> TaskStatus:
 
 def _optional_str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def _optional_int(value: Any, *, default: int) -> int:
+    if isinstance(value, int):
+        return value
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def _json_payload(event: SseEvent) -> Mapping[str, Any]:

@@ -1,7 +1,7 @@
 {
   "id": "F22_DURABLE_TASK_RECOVERY",
   "title": "Add Durable Task Recovery And Retry",
-  "status": "activated",
+  "status": "completed",
   "goal": "Harden the durable long-running task runtime with restart recovery, attempt tracking, and explicit retry behavior.",
   "requirements": [
     "Create and activate a harness task for durable task recovery and retry.",
@@ -46,5 +46,5 @@
     "This task builds on F21_DURABLE_TASKS rather than replacing it.",
     "Recovery means rerunning durable work from the saved prompt/context; it does not claim to resume a half-open ChatGPT SSE stream."
   ],
-  "last_verified_at": null
+  "last_verified_at": "2026-07-04T03:05:27.519429+00:00"
 }

@@ -352,6 +352,66 @@ class StateApiTest(unittest.TestCase):
         self.assertIn("event: task.queued\n", lines)
         self.assertIn("event: task.cancelled\n", lines)
 
+    def test_retry_api_requeues_failed_task_and_submits_worker(self) -> None:
+        class FakeWorker:
+            def __init__(self) -> None:
+                self.submitted = []
+
+            def submit(self, task_id: str) -> None:
+                self.submitted.append(task_id)
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.task_store
+            original_worker = app_module.task_worker
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            worker = FakeWorker()
+            app_module.task_store = store
+            app_module.task_worker = worker
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "task_worker", original_worker)
+            task = store.create_task(mode="research", prompt="Retry me")
+            store.update_task(task.id, status="failed", error="provider unavailable")
+
+            retried = app_module.api_retry_task(task.id)
+            rejected = app_module.api_retry_task(task.id)
+
+        self.assertEqual(retried["status"], "queued")
+        self.assertIsNone(retried["error"])
+        self.assertEqual(worker.submitted, [task.id])
+        self.assertEqual(rejected["error"], "task is not failed")
+
+    def test_recover_durable_tasks_submits_recoverable_tasks(self) -> None:
+        class FakeWorker:
+            def __init__(self) -> None:
+                self.submitted = []
+
+            def submit(self, task_id: str) -> None:
+                self.submitted.append(task_id)
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.task_store
+            original_worker = app_module.task_worker
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            worker = FakeWorker()
+            app_module.task_store = store
+            app_module.task_worker = worker
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "task_worker", original_worker)
+            queued = store.create_task(mode="research", prompt="Queued")
+            running = store.create_task(mode="code", prompt="Running")
+            waiting = store.create_task(mode="code", prompt="Waiting")
+            store.update_task(running.id, status="running")
+            store.update_task(waiting.id, status="waiting_for_approval")
+
+            recovered = app_module.recover_durable_tasks()
+            recovered_running = store.get_task(running.id)
+
+        self.assertCountEqual(recovered, (queued.id, running.id))
+        self.assertCountEqual(worker.submitted, [queued.id, running.id])
+        assert recovered_running is not None
+        self.assertEqual(recovered_running.status, "queued")
+        self.assertIn("task.recovered", [event.type for event in recovered_running.events])
+
     def test_chat_stream_retries_with_manual_history_after_previous_response_id_rejection(self) -> None:
         class FallbackChatClient:
             def __init__(self) -> None:
@@ -432,8 +492,13 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(len(client.calls), 3)
         self.assertNotIn("previous_response_id", client.calls[2]["payload"])
 
+    @patch("agent_harness.app.recover_durable_tasks")
     @patch("agent_harness.app.uvicorn.Server")
-    def test_lifespan_starts_and_stops_auth_listener_server(self, mock_server_class) -> None:
+    def test_lifespan_starts_and_stops_auth_listener_server(
+        self,
+        mock_server_class,
+        mock_recover,
+    ) -> None:
         mock_server = mock_server_class.return_value
         mock_server.serve = unittest.mock.AsyncMock()
 
@@ -453,6 +518,7 @@ class StateApiTest(unittest.TestCase):
         
         mock_server.serve.assert_called_once()
         self.assertTrue(mock_server.should_exit)
+        mock_recover.assert_called_once()
 
 
 class FakeWebSocket:
