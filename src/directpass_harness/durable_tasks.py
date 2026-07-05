@@ -398,6 +398,7 @@ class DurableTaskWorker:
                 )
                 try:
                     answer_parts: list[str] = []
+                    completed_answer: str | None = None
                     latest_response_id: str | None = None
                     for event in self.provider.stream_task(task):
                         current = self.store.get_task(task_id)
@@ -427,13 +428,16 @@ class DurableTaskWorker:
                         response_id = _extract_response_id(payload)
                         if response_id:
                             latest_response_id = response_id
+                            completed_text = _extract_completed_output_text(payload)
+                            if completed_text:
+                                completed_answer = completed_text
                             self.store.append_event(
                                 task_id,
                                 event_type="model.completed",
                                 message="Model response completed.",
                                 data={"response_id": response_id},
                             )
-                    final_answer = "".join(answer_parts).strip()
+                    final_answer = "".join(answer_parts).strip() or completed_answer
                     self.store.update_task(
                         task_id,
                         final_answer=final_answer,
@@ -545,3 +549,27 @@ def _extract_response_id(payload: Mapping[str, Any]) -> str | None:
     if payload.get("type") == "response.completed" and isinstance(payload.get("id"), str):
         return payload["id"]
     return None
+
+
+def _extract_completed_output_text(payload: Mapping[str, Any]) -> str:
+    response = payload.get("response")
+    output = response.get("output") if isinstance(response, dict) else payload.get("output")
+    if not isinstance(output, list):
+        return ""
+
+    parts: list[str] = []
+    for item in output:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content")
+        if not isinstance(content, list):
+            continue
+        for content_item in content:
+            if not isinstance(content_item, dict):
+                continue
+            if content_item.get("type") not in {"output_text", "text"}:
+                continue
+            text = content_item.get("text")
+            if isinstance(text, str):
+                parts.append(text)
+    return "".join(parts).strip()

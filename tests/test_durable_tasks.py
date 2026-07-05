@@ -111,6 +111,30 @@ class DurableTaskTest(unittest.TestCase):
         self.assertIn("model.delta", [event.type for event in completed.events])
         self.assertIn("task.completed", [event.type for event in completed.events])
 
+    def test_worker_uses_completed_response_output_when_deltas_are_absent(self) -> None:
+        class CompletedOnlyProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(
+                    event="response.completed",
+                    data=(
+                        '{"type":"response.completed","response":{"id":"resp_2",'
+                        '"output":[{"type":"message","role":"assistant","content":['
+                        '{"type":"output_text","text":"final memo"}]}]}}'
+                    ),
+                )
+
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(mode="research", prompt="Write a memo")
+            worker = DurableTaskWorker(store=store, provider=CompletedOnlyProvider())
+            worker.submit(task.id)
+
+            completed = wait_for_terminal(store, task.id)
+
+        self.assertEqual(completed.status, "completed")
+        self.assertEqual(completed.final_answer, "final memo")
+        self.assertEqual(completed.previous_response_id, "resp_2")
+
     def test_worker_records_failure(self) -> None:
         class FailingProvider:
             def stream_task(self, task: TaskRecord):

@@ -1,0 +1,34 @@
+{
+  "id": "F23_TASK_ANSWER_CAPTURE",
+  "title": "Fix Durable Task Answer Capture",
+  "status": "completed",
+  "goal": "Ensure durable tasks store a visible final answer when the upstream response completes without streaming output_text delta events.",
+  "requirements": [
+    "Create and activate a harness task for the answer-capture bug fix.",
+    "Add regression coverage for response.completed payloads that contain final assistant text without response.output_text.delta events.",
+    "Update durable task output extraction so final_answer is populated from completed response output when deltas are absent.",
+    "Keep existing delta-based answer capture behavior intact.",
+    "Keep existing task lifecycle, retry, recovery, and event behavior compatible.",
+    "Verify the task with the configured verification command."
+  ],
+  "allowed_paths": [
+    ".agents/state/session_map.json",
+    ".agents/state/active_task.json",
+    ".agents/tasks/F23_TASK_ANSWER_CAPTURE.json",
+    "src/directpass_harness/durable_tasks.py",
+    "tests/test_durable_tasks.py",
+    "notes/F23_TASK_ANSWER_CAPTURE.md"
+  ],
+  "verification_command": ".\\make.bat test",
+  "acceptance_criteria": [
+    "The active harness task is F23_TASK_ANSWER_CAPTURE while implementation is in progress.",
+    "A durable task with only a response.completed payload containing assistant output stores that text in final_answer.",
+    "A durable task with response.output_text.delta events still stores the concatenated delta text in final_answer.",
+    "The task verification command exits with code 0."
+  ],
+  "notes": [
+    "Observed local tasks completed with response ids but final_answer set to null because no model.delta events were captured.",
+    "Scope is limited to answer extraction and display data, not planner/executor orchestration or mode redesign."
+  ],
+  "last_verified_at": "2026-07-05T16:29:19.970341+00:00"
+}
