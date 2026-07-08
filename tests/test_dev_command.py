@@ -6,6 +6,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DevCommandTest(unittest.TestCase):
+    def test_ai_docs_match_user_task_driven_operating_guide(self) -> None:
+        readme_ai = (ROOT / "README.ai.md").read_text(encoding="utf-8")
+
+        self.assertIn("user-requested task", readme_ai)
+        self.assertIn("AGENTS.md", readme_ai)
+        self.assertNotIn("single active task recorded in `.agents/state/session_map.json`", readme_ai)
+        self.assertNotIn(".agents/skills/verify_task/run.py", readme_ai)
+
     def test_makefile_uses_uv_project_commands(self) -> None:
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
 
@@ -39,8 +47,8 @@ class DevCommandTest(unittest.TestCase):
         self.assertIn('"%UV%" run --locked --no-sync python -m unittest discover', make_bat)
         self.assertIn('if "%TARGET%"=="frontend-build" goto frontend_build', make_bat)
         self.assertIn("call npm run build", make_bat)
-        self.assertIn("call :test", make_bat)
-        self.assertIn("call :frontend_build", make_bat)
+        self.assertIn('call "%~f0" test', make_bat)
+        self.assertIn('call "%~f0" frontend-build', make_bat)
         self.assertNotIn(".agents\\skills\\verify_task\\run.py", make_bat)
         self.assertIn('uv is required. Install it, then run "make.bat setup".', make_bat)
         self.assertIn('Project environment missing. Run "make.bat setup" first.', make_bat)
@@ -55,6 +63,15 @@ class DevCommandTest(unittest.TestCase):
         self.assertIn("cd /d frontend", make_bat)
         self.assertIn("set VITE_API_ORIGIN=http://127.0.0.1:8000", make_bat)
         self.assertIn("npm run dev -- --port 5173", make_bat)
+
+    def test_legacy_verifier_does_not_stage_or_commit(self) -> None:
+        verifier = (ROOT / ".agents" / "skills" / "verify_task" / "run.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertNotIn('"git", "add"', verifier)
+        self.assertNotIn('"git", "commit"', verifier)
+        self.assertIn("Verification only", verifier)
 
 
 if __name__ == "__main__":

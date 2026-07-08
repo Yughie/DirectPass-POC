@@ -50,9 +50,9 @@ echo Frontend: http://127.0.0.1:5173
 exit /b 0
 
 :check
-call :test
+call "%~f0" test
 if errorlevel 1 exit /b %errorlevel%
-call :frontend_build
+call "%~f0" frontend-build
 exit /b %errorlevel%
 
 :require_uv

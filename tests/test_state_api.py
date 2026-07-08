@@ -33,6 +33,15 @@ class StateApiTest(unittest.TestCase):
 
         self.assertEqual(app_module.api_state(), read_state())
 
+    def test_runtime_state_uses_directpass_directory(self) -> None:
+        self.assertEqual(app_module.SESSION_MAP, app_module.LEGACY_SESSION_MAP)
+        self.assertIn(".directpass", app_module.TOKEN_STORE.parts)
+        self.assertIn(".directpass", app_module.TASK_STORE.parts)
+        self.assertIn(".directpass", app_module.CHAT_STORE.parts)
+        self.assertNotIn(".agents", app_module.TOKEN_STORE.parts)
+        self.assertNotIn(".agents", app_module.TASK_STORE.parts)
+        self.assertNotIn(".agents", app_module.CHAT_STORE.parts)
+
     def test_api_auth_start_redirects_to_authorization_url_and_stores_pkce(self) -> None:
         with TemporaryDirectory() as tempdir:
             store = FilePkceTokenStore(Path(tempdir) / "tokens.json")

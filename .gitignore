@@ -8,5 +8,6 @@ build/
 
 frontend/node_modules/*
 .worktrees/
+.directpass/state/
 .agents/state/*.sqlite3
 .agents/state/*.sqlite3-*

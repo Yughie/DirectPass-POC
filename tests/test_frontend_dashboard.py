@@ -7,6 +7,15 @@ ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 
 
+def frontend_contract_source() -> str:
+    source_dir = FRONTEND / "src"
+    return "\n".join(
+        (source_dir / name).read_text(encoding="utf-8")
+        for name in ("App.jsx", "components.jsx", "api.js")
+        if (source_dir / name).exists()
+    )
+
+
 class FrontendDashboardTest(unittest.TestCase):
     def test_frontend_is_vite_react_application(self) -> None:
         package = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))
@@ -21,7 +30,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("plugins: [react(), tailwindcss()]", vite_config)
 
     def test_login_screen_triggers_pkce_flow(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
 
         self.assertIn('VITE_API_ORIGIN || "http://127.0.0.1:8000"', app_source)
         self.assertIn("Login Screen", app_source)
@@ -33,7 +42,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("initialAuthError", app_source)
 
     def test_chatbox_view_defines_input_and_streaming_panel(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
 
         self.assertIn("DirectPass application shell", app_source)
         self.assertIn("Main navigation", app_source)
@@ -64,7 +73,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("ActivityPage", app_source)
 
     def test_chat_workspace_defines_sessions_and_memory_controls(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
 
         self.assertIn('id: "memory", label: "Memory"', app_source)
         self.assertIn("chatSessions", app_source)
@@ -80,7 +89,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("fetch(`${apiOrigin}/api/memory`", app_source)
 
     def test_task_dashboard_defines_durable_task_controls(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
 
         self.assertIn("TaskDashboardPage", app_source)
         self.assertIn("Task dashboard", app_source)
@@ -97,7 +106,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("method: \"POST\"", app_source)
 
     def test_app_uses_tailwind_for_login_chat_and_composer_regions(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
         styles = (FRONTEND / "src" / "styles.css").read_text(encoding="utf-8")
 
         self.assertIn('@import "tailwindcss"', styles)
@@ -111,7 +120,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("StatusMetric", app_source)
 
     def test_chatbox_contents_are_scrollable_inside_panels(self) -> None:
-        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+        app_source = frontend_contract_source()
 
         self.assertIn("lg:h-screen", app_source)
         self.assertIn("lg:overflow-hidden", app_source)
@@ -119,6 +128,16 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("overflow-y-auto overscroll-contain", app_source)
         self.assertIn("max-h-[46vh]", app_source)
         self.assertIn("max-h-[38vh]", app_source)
+
+    def test_frontend_is_split_into_api_helpers_and_components(self) -> None:
+        frontend_src = FRONTEND / "src"
+        app_source = (frontend_src / "App.jsx").read_text(encoding="utf-8")
+
+        self.assertTrue((frontend_src / "api.js").exists())
+        self.assertTrue((frontend_src / "components.jsx").exists())
+        self.assertIn('from "./api"', app_source)
+        self.assertIn('from "./components"', app_source)
+        self.assertLess(len(app_source.splitlines()), 900)
 
 
 if __name__ == "__main__":

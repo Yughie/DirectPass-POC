@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import subprocess
 import traceback
 from datetime import datetime, timezone
@@ -9,7 +8,6 @@ from typing import Any
 
 from task_state import (
     active_verification_command,
-    checkpoint_paths,
     complete_active_task,
     load_session,
     regenerate_active_task,
@@ -22,7 +20,7 @@ from task_state import (
 ROOT = Path(__file__).resolve().parents[3]
 FEEDBACK_DIR = ROOT / ".agents" / "feedback"
 ERROR_LOG = FEEDBACK_DIR / "error.log"
-COMMIT_MESSAGE = "harness: automated checkpoint for completed task"
+RUNNER_DESCRIPTION = "Verification only; this runner does not stage or commit changes."
 
 
 def main() -> int:
@@ -41,9 +39,6 @@ def main() -> int:
         else:
             complete_active_task(session, ROOT)
         write_session(session, ROOT)
-
-        run_command(["git", "add", *checkpoint_paths(session, ROOT)], check=True)
-        run_command(["git", "commit", "-m", COMMIT_MESSAGE], check=True)
         return 0
     except Exception:
         write_exception_log()
