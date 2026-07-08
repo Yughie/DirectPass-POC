@@ -553,6 +553,76 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(detail["messages"][-1]["role"], "assistant")
         self.assertEqual(detail["messages"][-1]["content"], "single reply")
 
+    def test_session_stream_retries_with_manual_history_after_previous_response_id_rejection(self) -> None:
+        class FallbackChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                payload = kwargs["payload"]
+                if "previous_response_id" in payload:
+                    raise CodexAPIError(400, '{"detail":"Unsupported parameter: previous_response_id"}')
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"session fallback reply"}',
+                    )
+                ]
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.chat_store
+            original_client = app_module.chat_network_client
+            original_support = dict(app_module.chat_previous_response_support)
+            store = ChatPersistenceStore(Path(tempdir) / "chat.sqlite3")
+            client = FallbackChatClient()
+            app_module.chat_store = store
+            app_module.chat_network_client = client
+            app_module.chat_previous_response_support.clear()
+            self.addCleanup(setattr, app_module, "chat_store", original_store)
+            self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+            self.addCleanup(self.restore_previous_response_support, original_support)
+
+            session = app_module.api_create_chat_session(
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "title": "Fallback session",
+                }
+            )
+            store.append_message(session["id"], role="user", content="first question")
+            store.append_message(session["id"], role="assistant", content="first answer")
+            response = app_module.api_chat_session_stream(
+                session["id"],
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "message": "second question",
+                    "previous_response_id": "resp_123",
+                },
+            )
+            if hasattr(response.body_iterator, "__aiter__"):
+                lines = asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                lines = list(response.body_iterator)
+            detail = app_module.api_get_chat_session(
+                session["id"],
+                subject="user-123",
+                account_id="account-1",
+            )
+
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("previous_response_id", client.calls[0]["payload"])
+        self.assertNotIn("previous_response_id", client.calls[1]["payload"])
+        self.assertEqual(
+            [item["role"] for item in client.calls[1]["payload"]["input"]],
+            ["user", "assistant", "user"],
+        )
+        self.assertIn('data: {"delta":"session fallback reply"}\n', lines)
+        self.assertFalse(app_module.previous_response_id_supported("user-123", "account-1"))
+        self.assertEqual(detail["messages"][-1]["role"], "assistant")
+        self.assertEqual(detail["messages"][-1]["content"], "session fallback reply")
+
     def test_api_stream_sends_connection_and_metric_events(self) -> None:
         websocket = FakeWebSocket(stop_after=2)
         metric = {

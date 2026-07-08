@@ -672,6 +672,8 @@ def session_stream_payload(
     payload: dict[str, Any],
     messages: tuple[ChatMessage, ...],
     memories: tuple[PinnedMemory, ...],
+    *,
+    previous_response_id_supported: bool = True,
 ) -> dict[str, Any]:
     history = [
         {"role": message.role, "content": message.content}
@@ -680,7 +682,10 @@ def session_stream_payload(
     ]
     request_payload = dict(payload)
     request_payload["messages"] = history
-    compacted = compact_chat_payload(request_payload)
+    compacted = compact_chat_payload(
+        request_payload,
+        previous_response_id_supported=previous_response_id_supported,
+    )
     active_memories = [memory.content for memory in memories if memory.status == "active"]
     if active_memories:
         compacted["instructions"] = (
@@ -769,7 +774,13 @@ def chat_session_stream_lines(session_id: str, payload: dict[str, Any]) -> Any:
         if session.memory_enabled
         else ()
     )
-    request_payload = session_stream_payload(payload, messages, memories)
+    supports_previous_response = previous_response_id_supported(subject, account_id)
+    request_payload = session_stream_payload(
+        payload,
+        messages,
+        memories,
+        previous_response_id_supported=supports_previous_response,
+    )
     assistant_parts: list[str] = []
     try:
         for event in chat_network_client.stream_user_request(
@@ -780,12 +791,36 @@ def chat_session_stream_lines(session_id: str, payload: dict[str, Any]) -> Any:
             assistant_parts.append(assistant_delta_from_event(event))
             yield from sse_response_lines(event)
     except (CodexAPIError, DirectPassNetworkError, ValueError) as exc:
-        error = SseEvent(
-            event="error",
-            data=json.dumps({"error": str(exc)}, separators=(",", ":")),
-        )
-        yield from sse_response_lines(error)
-        return
+        if should_retry_without_previous_response_id(exc, payload):
+            set_previous_response_id_supported(subject, account_id, False)
+            fallback_payload = session_stream_payload(
+                payload,
+                messages,
+                memories,
+                previous_response_id_supported=False,
+            )
+            assistant_parts = []
+            try:
+                for event in chat_network_client.stream_user_request(
+                    subject=subject,
+                    account_id=account_id,
+                    payload=fallback_payload,
+                ):
+                    assistant_parts.append(assistant_delta_from_event(event))
+                    yield from sse_response_lines(event)
+            except (CodexAPIError, DirectPassNetworkError, ValueError) as retry_exc:
+                exc = retry_exc
+            else:
+                exc = None
+        if exc is None:
+            pass
+        else:
+            error = SseEvent(
+                event="error",
+                data=json.dumps({"error": str(exc)}, separators=(",", ":")),
+            )
+            yield from sse_response_lines(error)
+            return
 
     assistant_text = "".join(assistant_parts).strip()
     if assistant_text:

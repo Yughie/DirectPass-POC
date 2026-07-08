@@ -36,6 +36,22 @@ class StreamingUiTest(unittest.TestCase):
         self.assertIn("submitInFlightRef.current = true", source)
         self.assertIn("submitInFlightRef.current = false", source)
 
+    def test_frontend_resets_stale_request_state_when_switching_sessions(self) -> None:
+        source = APP_JSX.read_text(encoding="utf-8")
+
+        self.assertIn("resetRequestState", source)
+        self.assertIn("loadSessionDetail(sessionId, { resetState = true } = {})", source)
+        self.assertIn("if (resetState) {\n      resetRequestState();\n    }", source)
+        self.assertIn("createChatSession({ resetState = true } = {})", source)
+        self.assertIn('createChatSession({ resetState: false })', source)
+
+    def test_frontend_reads_session_stream_incrementally(self) -> None:
+        source = APP_JSX.read_text(encoding="utf-8")
+
+        self.assertIn("readSsePayloads(response, (payload) => {", source)
+        self.assertIn("response.body.getReader()", source)
+        self.assertNotIn("const text = await response.text()", source)
+
     def test_frontend_appends_streaming_delta_text_without_spacing_mutation(self) -> None:
         source = APP_JSX.read_text(encoding="utf-8")
         self.assertIn("content: `${last.content}${text}`", source)

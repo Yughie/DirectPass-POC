@@ -150,6 +150,12 @@ function App() {
     setMemoryStatus("idle");
   }
 
+  function resetRequestState() {
+    submitInFlightRef.current = false;
+    setSendStatus("idle");
+    setStreamStatus("idle");
+  }
+
   async function loadTasks(cancelled = false) {
     try {
       const response = await fetch(`${apiOrigin}/api/tasks`);
@@ -221,12 +227,16 @@ function App() {
     }
   }
 
-  async function loadSessionDetail(sessionId) {
+  async function loadSessionDetail(sessionId, { resetState = true } = {}) {
     const response = await fetch(`${apiOrigin}/api/chat/sessions/${sessionId}`);
     const payload = await response.json();
     if (payload.error) {
       setSessionStatus("interrupted");
       return;
+    }
+    if (resetState) {
+      resetRequestState();
+      setPreviousResponseId(null);
     }
     setSelectedSessionId(sessionId);
     setMessages(
@@ -238,7 +248,7 @@ function App() {
     );
   }
 
-  async function createChatSession() {
+  async function createChatSession({ resetState = true } = {}) {
     const response = await fetch(`${apiOrigin}/api/chat/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -246,6 +256,9 @@ function App() {
     });
     const session = await response.json();
     setChatSessions((current) => [session, ...current]);
+    if (resetState) {
+      resetRequestState();
+    }
     setSelectedSessionId(session.id);
     setMessages([]);
     setPreviousResponseId(null);
@@ -273,6 +286,7 @@ function App() {
     });
     setChatSessions((current) => current.filter((item) => item.id !== sessionId));
     if (selectedSessionId === sessionId) {
+      resetRequestState();
       setSelectedSessionId(null);
       setMessages(initialMessages);
       setPreviousResponseId(null);
@@ -318,7 +332,7 @@ function App() {
     let sessionId = selectedSessionId;
     try {
       if (!sessionId) {
-        const session = await createChatSession();
+        const session = await createChatSession({ resetState: false });
         sessionId = session.id;
       }
       const userMessage = {
@@ -343,23 +357,22 @@ function App() {
         throw new Error(`chat stream failed: ${response.status}`);
       }
       setSendStatus("waiting");
-      const text = await response.text();
-      setSendStatus("receiving");
-      for (const payload of parseSsePayloads(text)) {
+      await readSsePayloads(response, (payload) => {
         const responseId = extractCompletedResponseId(payload);
         if (responseId) {
           setPreviousResponseId(responseId);
         }
         const assistantText = extractAssistantText(payload);
         if (assistantText) {
+          setSendStatus("receiving");
           setMessages((current) =>
             appendAssistantDelta(current, assistantText),
           );
         }
-      }
+      });
       setStreamStatus("complete");
       setSendStatus("complete");
-      await loadSessionDetail(sessionId);
+      await loadSessionDetail(sessionId, { resetState: false });
       await loadChatSessions();
     } catch (error) {
       setStreamStatus("interrupted");
@@ -680,6 +693,33 @@ function parseSsePayloads(text) {
         return { event, text: data };
       }
     });
+}
+
+async function readSsePayloads(response, onPayload) {
+  if (!response.body) {
+    for (const payload of parseSsePayloads(await response.text())) {
+      onPayload(payload);
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    buffer = buffer.replace(/\r\n/g, "\n");
+    const events = buffer.split(/\n\n+/);
+    buffer = done ? "" : events.pop() || "";
+    for (const payload of parseSsePayloads(events.join("\n\n"))) {
+      onPayload(payload);
+    }
+    if (done) {
+      break;
+    }
+  }
 }
 
 function appendAssistantDelta(messages, text) {
