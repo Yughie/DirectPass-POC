@@ -67,6 +67,7 @@ class PkceStorageTest(unittest.TestCase):
     def test_token_records_are_persisted_loaded_and_revoked(self) -> None:
         self.store.save_token_record(
             subject="user-123",
+            account_id="account-abc",
             access_token="access",
             refresh_token="refresh",
             expires_in_seconds=60,
@@ -77,6 +78,7 @@ class PkceStorageTest(unittest.TestCase):
 
         self.assertIsNotNone(reloaded)
         assert reloaded is not None
+        self.assertEqual(reloaded.account_id, "account-abc")
         self.assertEqual(reloaded.access_token, "access")
         self.assertEqual(reloaded.refresh_token, "refresh")
         self.assertEqual(reloaded.scopes, ("rpc:echo",))

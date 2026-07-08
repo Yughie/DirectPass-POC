@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +12,16 @@ from agent_harness import app as app_module
 from directpass_harness import CodexAPIError, FilePkceTokenStore, SseEvent
 from directpass_harness import FileTaskStore
 from directpass_harness.chat_persistence import ChatPersistenceStore
+
+
+def _jwt_with_claims(claims: dict[str, str]) -> str:
+    header = {"alg": "none", "typ": "JWT"}
+
+    def encode(payload: dict[str, str]) -> str:
+        raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return f"{encode(header)}.{encode(claims)}."
 
 
 class StateApiTest(unittest.TestCase):
@@ -160,8 +172,51 @@ class StateApiTest(unittest.TestCase):
             self.assertIsNotNone(stored)
             assert stored is not None
             self.assertEqual(stored.access_token, "access-1")
+            self.assertEqual(stored.account_id, "user-123")
             self.assertEqual(stored.refresh_token, "refresh-1")
             self.assertEqual(stored.scopes, ("openid", "profile"))
+
+    def test_api_auth_callback_uses_id_token_claims_for_chat_identity(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
+            record = store.create_pkce_record(
+                state="state-oidc",
+                redirect_uri="http://localhost:1455/auth/callback",
+                scopes=["openid"],
+                code_verifier="C" * 64,
+            )
+
+            def exchange(**_kwargs):
+                return {
+                    "access_token": "access-oidc",
+                    "refresh_token": "refresh-oidc",
+                    "expires_in": 120,
+                    "token_type": "Bearer",
+                    "scope": "openid profile email",
+                    "id_token": _jwt_with_claims(
+                        {
+                            "sub": "real-user-sub",
+                            "email": "person@example.com",
+                        }
+                    ),
+                }
+
+            original_store = app_module.token_store
+            original_exchange = app_module.auth_code_exchanger
+            original_identity = app_module.active_chat_identity
+            app_module.token_store = store
+            app_module.auth_code_exchanger = exchange
+            self.addCleanup(setattr, app_module, "token_store", original_store)
+            self.addCleanup(setattr, app_module, "auth_code_exchanger", original_exchange)
+            self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
+            app_module.api_auth_callback(code="code-oidc", state=record.state)
+
+            stored = store.get_token_record("real-user-sub")
+            self.assertIsNotNone(stored)
+            assert stored is not None
+            self.assertEqual(stored.account_id, "real-user-sub")
+            self.assertEqual(app_module.current_chat_identity(), ("real-user-sub", "real-user-sub"))
 
     def test_auth_callback_switches_active_chat_identity(self) -> None:
         with TemporaryDirectory() as tempdir:
@@ -177,6 +232,7 @@ class StateApiTest(unittest.TestCase):
             def exchange_personal(**_kwargs):
                 return {
                     "sub": "personal-user",
+                    "account_id": "personal-account",
                     "access_token": "personal-access",
                     "expires_in": 120,
                 }
@@ -190,11 +246,20 @@ class StateApiTest(unittest.TestCase):
             app_module.auth_code_exchanger = exchange_personal
             app_module.api_auth_callback(code="code-1", state=personal.state)
 
-            self.assertEqual(app_module.current_chat_identity(), ("personal-user", None))
+            self.assertEqual(
+                app_module.current_chat_identity(),
+                ("personal-user", "personal-account"),
+            )
+            app_module.active_chat_identity = None
+            self.assertEqual(
+                app_module.current_chat_identity(),
+                ("personal-user", "personal-account"),
+            )
 
             def exchange_school(**_kwargs):
                 return {
                     "sub": "school-user",
+                    "chatgpt-account-id": "school-account",
                     "access_token": "school-access",
                     "expires_in": 120,
                 }
@@ -208,7 +273,31 @@ class StateApiTest(unittest.TestCase):
             app_module.auth_code_exchanger = exchange_school
             app_module.api_auth_callback(code="code-2", state=school.state)
 
-            self.assertEqual(app_module.current_chat_identity(), ("school-user", None))
+            self.assertEqual(
+                app_module.current_chat_identity(),
+                ("school-user", "school-account"),
+            )
+
+    def test_resolve_chat_identity_accepts_hyphenated_chatgpt_account_id(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
+            store.save_token_record(
+                subject="stored-user",
+                account_id="stored-account",
+                access_token="access-1",
+                expires_in_seconds=120,
+            )
+            original_store = app_module.token_store
+            original_identity = app_module.active_chat_identity
+            app_module.token_store = store
+            app_module.active_chat_identity = None
+            self.addCleanup(setattr, app_module, "token_store", original_store)
+            self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
+            self.assertEqual(
+                app_module.resolve_chat_identity({"chatgpt-account-id": "account-abc"}),
+                ("chatgpt-user", "account-abc"),
+            )
 
     def test_auth_callback_listener_exchanges_token_and_returns_close_script(self) -> None:
         with TemporaryDirectory() as tempdir:

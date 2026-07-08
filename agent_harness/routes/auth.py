@@ -28,10 +28,12 @@ def register(runtime) -> None:
                 code_verifier=code_verifier,
                 redirect_uri=settings["redirect_uri"],
             )
-            subject = runtime.subject_from_token_payload(payload)
-            account_id = runtime.account_id_from_token_payload(payload, subject)
+            identity_payload = runtime.token_identity_payload(payload)
+            subject = runtime.subject_from_token_payload(identity_payload)
+            account_id = runtime.account_id_from_token_payload(identity_payload, subject)
             runtime.token_store.save_token_record(
                 subject=subject,
+                account_id=account_id,
                 access_token=str(payload["access_token"]),
                 refresh_token=payload.get("refresh_token"),
                 expires_in_seconds=int(payload.get("expires_in", 3600)),

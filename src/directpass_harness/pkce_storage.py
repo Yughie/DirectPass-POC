@@ -38,6 +38,7 @@ class PkceRecord:
 @dataclass(frozen=True)
 class TokenRecord:
     subject: str
+    account_id: str | None
     access_token: str
     refresh_token: str | None
     token_type: str
@@ -119,6 +120,7 @@ class FilePkceTokenStore:
         subject: str,
         access_token: str,
         expires_in_seconds: int,
+        account_id: str | None = None,
         refresh_token: str | None = None,
         token_type: str = "Bearer",
         scopes: Iterable[str] = (),
@@ -132,6 +134,7 @@ class FilePkceTokenStore:
         now = self._clock()
         record = TokenRecord(
             subject=subject,
+            account_id=account_id,
             access_token=access_token,
             refresh_token=refresh_token,
             token_type=token_type,
@@ -256,8 +259,10 @@ def _pkce_from_json(payload: Mapping[str, Any]) -> PkceRecord:
 
 def _token_from_json(payload: Mapping[str, Any]) -> TokenRecord:
     refresh_token = payload.get("refresh_token")
+    account_id = payload.get("account_id")
     return TokenRecord(
         subject=str(payload["subject"]),
+        account_id=None if account_id is None else str(account_id),
         access_token=str(payload["access_token"]),
         refresh_token=None if refresh_token is None else str(refresh_token),
         token_type=str(payload.get("token_type", "Bearer")),

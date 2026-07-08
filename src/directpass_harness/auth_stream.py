@@ -79,6 +79,7 @@ class RefreshableTokenStore(Protocol):
         subject: str,
         access_token: str,
         expires_in_seconds: int,
+        account_id: str | None = None,
         refresh_token: str | None = None,
         token_type: str = "Bearer",
         scopes: Iterable[str] = (),
@@ -126,6 +127,7 @@ class RefreshingTokenVerifier:
             refresh_token = refreshed.refresh_token or record.refresh_token
             record = self._store.save_token_record(
                 subject=record.subject,
+                account_id=getattr(record, "account_id", None),
                 access_token=refreshed.access_token,
                 expires_in_seconds=refreshed.expires_in_seconds,
                 refresh_token=refresh_token,
@@ -140,6 +142,7 @@ class RefreshingTokenVerifier:
                 "token_type": record.token_type,
                 "access_token": record.access_token,
                 "expires_at": record.expires_at,
+                "chatgpt-account-id": getattr(record, "account_id", None) or record.subject,
             },
         )
 

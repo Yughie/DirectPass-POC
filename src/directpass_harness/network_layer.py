@@ -24,6 +24,7 @@ class NetworkTokenStore(Protocol):
         subject: str,
         access_token: str,
         expires_in_seconds: int,
+        account_id: str | None = None,
         refresh_token: str | None = None,
         token_type: str = "Bearer",
         scopes: Iterable[str] = (),
@@ -78,6 +79,7 @@ class DirectPassNetworkClient:
         refreshed = self._refresh_client.refresh(record.refresh_token)
         return self._store.save_token_record(
             subject=record.subject,
+            account_id=record.account_id,
             access_token=refreshed.access_token,
             expires_in_seconds=refreshed.expires_in_seconds,
             refresh_token=refreshed.refresh_token or record.refresh_token,
@@ -86,7 +88,7 @@ class DirectPassNetworkClient:
         )
 
     def _auth_context(self, record: TokenRecord, *, account_id: str | None) -> AuthContext:
-        chatgpt_account_id = account_id or record.subject
+        chatgpt_account_id = account_id or record.account_id or record.subject
         if not chatgpt_account_id:
             raise DirectPassNetworkError("chatgpt account id is required")
         return AuthContext(

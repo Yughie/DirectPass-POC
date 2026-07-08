@@ -82,6 +82,7 @@ class NetworkLayerTest(unittest.TestCase):
     def test_expired_stored_token_refreshes_and_persists_before_streaming(self) -> None:
         self.store.save_token_record(
             subject="user-123",
+            account_id="account-abc",
             access_token="expired",
             refresh_token="refresh-1",
             expires_in_seconds=1,
@@ -111,11 +112,12 @@ class NetworkLayerTest(unittest.TestCase):
 
         self.assertEqual(refresh_client.calls, ["refresh-1"])
         self.assertEqual(captured["headers"]["authorization"], "Bearer fresh")
-        self.assertEqual(captured["headers"]["chatgpt-account-id"], "user-123")
+        self.assertEqual(captured["headers"]["chatgpt-account-id"], "account-abc")
         self.assertEqual(events[0].json(), {"ok": True})
         stored = self.store.get_token_record("user-123")
         self.assertIsNotNone(stored)
         assert stored is not None
+        self.assertEqual(stored.account_id, "account-abc")
         self.assertEqual(stored.access_token, "fresh")
         self.assertEqual(stored.refresh_token, "refresh-2")
 

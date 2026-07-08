@@ -1,6 +1,7 @@
 """FastAPI entrypoint for local harness readiness checks."""
 
 import asyncio
+import base64
 import contextlib
 from pathlib import Path
 import json
@@ -367,6 +368,27 @@ def exchange_auth_code(
 auth_code_exchanger = exchange_auth_code
 
 
+def token_identity_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    claims = id_token_claims(payload.get("id_token"))
+    return {**claims, **payload}
+
+
+def id_token_claims(id_token: Any) -> dict[str, Any]:
+    if not isinstance(id_token, str):
+        return {}
+    parts = id_token.split(".")
+    if len(parts) < 2:
+        return {}
+    encoded_payload = parts[1]
+    padding = "=" * (-len(encoded_payload) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode((encoded_payload + padding).encode("ascii"))
+        claims = json.loads(decoded.decode("utf-8"))
+    except (ValueError, json.JSONDecodeError):
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
 def subject_from_token_payload(payload: dict[str, Any]) -> str:
     for key in ("subject", "sub", "account_id", "chatgpt_account_id", "chatgpt-account-id"):
         value = payload.get(key)
@@ -378,9 +400,9 @@ def subject_from_token_payload(payload: dict[str, Any]) -> str:
 def account_id_from_token_payload(payload: dict[str, Any], subject: str) -> str | None:
     for key in ("chatgpt_account_id", "chatgpt-account-id", "account_id"):
         value = payload.get(key)
-        if isinstance(value, str) and value and value != subject:
+        if isinstance(value, str) and value:
             return value
-    return None
+    return subject if subject != DEFAULT_CHAT_SUBJECT else None
 
 
 def token_scopes(payload: dict[str, Any]) -> tuple[str, ...]:
@@ -401,7 +423,11 @@ def chat_subject(payload: dict[str, Any]) -> str:
 
 
 def chat_account_id(payload: dict[str, Any]) -> str | None:
-    account_id = payload.get("account_id") or payload.get("chatgpt_account_id")
+    account_id = (
+        payload.get("account_id")
+        or payload.get("chatgpt_account_id")
+        or payload.get("chatgpt-account-id")
+    )
     return account_id if isinstance(account_id, str) and account_id else None
 
 
@@ -416,14 +442,19 @@ def current_chat_identity() -> tuple[str, str | None] | None:
     record = token_store.latest_token_record()
     if record is None:
         return None
-    return record.subject, None
+    return record.subject, record.account_id
 
 
 def resolve_chat_identity(payload: dict[str, Any] | None = None) -> tuple[str, str | None]:
     if active_chat_identity is not None:
         return active_chat_identity
     payload = payload or {}
-    if payload.get("subject") or payload.get("account_id") or payload.get("chatgpt_account_id"):
+    if (
+        payload.get("subject")
+        or payload.get("account_id")
+        or payload.get("chatgpt_account_id")
+        or payload.get("chatgpt-account-id")
+    ):
         return chat_subject(payload), chat_account_id(payload)
     active_identity = current_chat_identity()
     if active_identity is not None:
