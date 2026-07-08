@@ -29,6 +29,8 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("beginPkceFlow", app_source)
         self.assertIn("openApp", app_source)
         self.assertIn("window.location.assign(`${apiOrigin}/api/auth/start`)", app_source)
+        self.assertIn("Login failed:", app_source)
+        self.assertIn("initialAuthError", app_source)
 
     def test_chatbox_view_defines_input_and_streaming_panel(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
@@ -47,7 +49,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("Live assistant response", app_source)
         self.assertIn('id="chat-input"', app_source)
         self.assertIn("new WebSocket(`${streamOrigin}/api/stream`)", app_source)
-        self.assertIn("fetch(`${apiOrigin}/api/chat/stream`", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/chat/sessions/${sessionId}/stream`", app_source)
         self.assertIn("method: \"POST\"", app_source)
         self.assertIn("parseSsePayloads", app_source)
         self.assertIn("extractAssistantText", app_source)
@@ -60,6 +62,22 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("disabled={isSending}", app_source)
         self.assertIn("SkillsPage", app_source)
         self.assertIn("ActivityPage", app_source)
+
+    def test_chat_workspace_defines_sessions_and_memory_controls(self) -> None:
+        app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
+
+        self.assertIn('id: "memory", label: "Memory"', app_source)
+        self.assertIn("chatSessions", app_source)
+        self.assertIn("selectedSessionId", app_source)
+        self.assertIn("loadChatSessions", app_source)
+        self.assertIn("createChatSession", app_source)
+        self.assertIn("updateChatSession", app_source)
+        self.assertIn("deleteChatSessionForever", app_source)
+        self.assertIn("MemoryPage", app_source)
+        self.assertIn("memoryEnabled", app_source)
+        self.assertIn("Save to memory", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/chat/sessions`", app_source)
+        self.assertIn("fetch(`${apiOrigin}/api/memory`", app_source)
 
     def test_task_dashboard_defines_durable_task_controls(self) -> None:
         app_source = (FRONTEND / "src" / "App.jsx").read_text(encoding="utf-8")
@@ -87,7 +105,7 @@ class FrontendDashboardTest(unittest.TestCase):
         self.assertIn("const panelClass", app_source)
         self.assertIn("min-h-screen", app_source)
         self.assertIn("lg:grid-cols-[280px_minmax(0,1fr)]", app_source)
-        self.assertIn("xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]", app_source)
+        self.assertIn("xl:grid-cols-[260px_minmax(0,1fr)_minmax(300px,380px)]", app_source)
         self.assertIn("statusPillClass", app_source)
         self.assertIn("PanelHeading", app_source)
         self.assertIn("StatusMetric", app_source)

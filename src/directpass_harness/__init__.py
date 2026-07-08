@@ -17,6 +17,12 @@ from directpass_harness.context_compactor import (
     ContextCompactor,
     ContextMessage,
 )
+from directpass_harness.chat_persistence import (
+    ChatMessage,
+    ChatPersistenceStore,
+    ChatSession,
+    PinnedMemory,
+)
 from directpass_harness.durable_tasks import (
     DurableTaskWorker,
     FileTaskStore,
@@ -69,6 +75,9 @@ __all__ = [
     "CompactionResult",
     "ContextCompactor",
     "ContextMessage",
+    "ChatMessage",
+    "ChatPersistenceStore",
+    "ChatSession",
     "DirectPassNetworkClient",
     "DirectPassNetworkError",
     "DurableTaskWorker",
@@ -81,6 +90,7 @@ __all__ = [
     "ModelProvider",
     "PkceRecord",
     "PkceStorageError",
+    "PinnedMemory",
     "RefreshedToken",
     "RefreshingTokenVerifier",
     "RefreshTokenClient",

@@ -154,6 +154,15 @@ class FilePkceTokenStore:
             return None
         return record
 
+    def latest_token_record(self, *, include_expired: bool = False) -> TokenRecord | None:
+        data = self._read()
+        records = [_token_from_json(payload) for payload in data["tokens"].values()]
+        if not include_expired:
+            records = [record for record in records if record.expires_at > self._clock()]
+        if not records:
+            return None
+        return max(records, key=lambda record: record.issued_at)
+
     def find_token_by_access_token(
         self,
         access_token: str,

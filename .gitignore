@@ -8,3 +8,5 @@ build/
 
 frontend/node_modules/*
 .worktrees/
+.agents/state/*.sqlite3
+.agents/state/*.sqlite3-*

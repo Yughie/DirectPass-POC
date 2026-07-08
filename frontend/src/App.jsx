@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -17,6 +17,7 @@ const initialMessages = [
 const navigationItems = [
   { id: "chat", label: "Chat", eyebrow: "Live request", glyph: "C" },
   { id: "tasks", label: "Tasks", eyebrow: "Durable runs", glyph: "T" },
+  { id: "memory", label: "Memory", eyebrow: "Pinned context", glyph: "M" },
   { id: "skills", label: "Skills", eyebrow: "Tool library", glyph: "S" },
   { id: "activity", label: "Activity", eyebrow: "Run status", glyph: "A" },
 ];
@@ -57,6 +58,7 @@ const panelClass =
 
 function App() {
   const [view, setView] = useState(initialView);
+  const [authError, setAuthError] = useState(() => initialAuthError());
   const [activePage, setActivePage] = useState("chat");
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
@@ -68,6 +70,13 @@ function App() {
   const [tasks, setTasks] = useState([]);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [taskStatus, setTaskStatus] = useState("idle");
+  const [chatSessions, setChatSessions] = useState([]);
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [sessionStatus, setSessionStatus] = useState("idle");
+  const [memories, setMemories] = useState([]);
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [memoryStatus, setMemoryStatus] = useState("idle");
+  const submitInFlightRef = useRef(false);
 
   const isSending = ["sending", "waiting", "receiving"].includes(sendStatus);
   const sendStatusDetails = sendStatusCopy[sendStatus];
@@ -122,6 +131,16 @@ function App() {
     };
   }, [view, activePage]);
 
+  useEffect(() => {
+    if (view !== "app") {
+      return undefined;
+    }
+
+    loadChatSessions();
+    loadMemories();
+    return undefined;
+  }, [view]);
+
   function beginPkceFlow() {
     window.location.assign(`${apiOrigin}/api/auth/start`);
   }
@@ -133,6 +152,7 @@ function App() {
 
   function handleLogout() {
     setView("login");
+    setAuthError(null);
     setActivePage("chat");
     setMessages(initialMessages);
     setDraft("");
@@ -142,6 +162,12 @@ function App() {
     setTasks([]);
     setSelectedTaskId(null);
     setTaskStatus("idle");
+    setChatSessions([]);
+    setSelectedSessionId(null);
+    setSessionStatus("idle");
+    setMemories([]);
+    setMemoryDraft("");
+    setMemoryStatus("idle");
   }
 
   async function loadTasks(cancelled = false) {
@@ -195,31 +221,141 @@ function App() {
     await loadTasks(false);
   }
 
+  async function loadChatSessions() {
+    setSessionStatus("loading");
+    try {
+      const response = await fetch(`${apiOrigin}/api/chat/sessions`);
+      if (!response.ok) {
+        throw new Error(`session list failed: ${response.status}`);
+      }
+      const payload = await response.json();
+      const nextSessions = Array.isArray(payload.sessions) ? payload.sessions : [];
+      setChatSessions(nextSessions);
+      if (!selectedSessionId && nextSessions[0]) {
+        setSelectedSessionId(nextSessions[0].id);
+        await loadSessionDetail(nextSessions[0].id);
+      }
+      setSessionStatus("loaded");
+    } catch {
+      setSessionStatus("interrupted");
+    }
+  }
+
+  async function loadSessionDetail(sessionId) {
+    const response = await fetch(`${apiOrigin}/api/chat/sessions/${sessionId}`);
+    const payload = await response.json();
+    if (payload.error) {
+      setSessionStatus("interrupted");
+      return;
+    }
+    setSelectedSessionId(sessionId);
+    setMessages(
+      (payload.messages || []).map((message) => ({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+      })),
+    );
+  }
+
+  async function createChatSession() {
+    const response = await fetch(`${apiOrigin}/api/chat/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "New chat" }),
+    });
+    const session = await response.json();
+    setChatSessions((current) => [session, ...current]);
+    setSelectedSessionId(session.id);
+    setMessages([]);
+    setPreviousResponseId(null);
+    return session;
+  }
+
+  async function updateChatSession(sessionId, patch) {
+    const response = await fetch(`${apiOrigin}/api/chat/sessions/${sessionId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const session = await response.json();
+    if (!session.error) {
+      setChatSessions((current) =>
+        current.map((item) => (item.id === session.id ? session : item)),
+      );
+    }
+    return session;
+  }
+
+  async function deleteChatSessionForever(sessionId) {
+    await fetch(`${apiOrigin}/api/chat/sessions/${sessionId}`, {
+      method: "DELETE",
+    });
+    setChatSessions((current) => current.filter((item) => item.id !== sessionId));
+    if (selectedSessionId === sessionId) {
+      setSelectedSessionId(null);
+      setMessages(initialMessages);
+      setPreviousResponseId(null);
+    }
+  }
+
+  async function loadMemories() {
+    setMemoryStatus("loading");
+    try {
+      const response = await fetch(`${apiOrigin}/api/memory`);
+      const payload = await response.json();
+      setMemories(Array.isArray(payload.memories) ? payload.memories : []);
+      setMemoryStatus("loaded");
+    } catch {
+      setMemoryStatus("interrupted");
+    }
+  }
+
+  async function createMemory(content = memoryDraft) {
+    const cleanContent = content.trim();
+    if (!cleanContent) {
+      return;
+    }
+    const response = await fetch(`${apiOrigin}/api/memory`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: cleanContent }),
+    });
+    const memory = await response.json();
+    if (!memory.error) {
+      setMemories((current) => [memory, ...current]);
+      setMemoryDraft("");
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const prompt = draft.trim();
-    if (!prompt || isSending) {
+    if (!prompt || isSending || submitInFlightRef.current) {
       return;
     }
-    const userMessage = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      content: prompt,
-    };
-    const nextMessages = [...messages, userMessage];
-    setMessages(nextMessages);
-    setDraft("");
-    setStreamStatus("waiting");
-    setSendStatus("sending");
+    submitInFlightRef.current = true;
+    let sessionId = selectedSessionId;
     try {
-      const response = await fetch(`${apiOrigin}/api/chat/stream`, {
+      if (!sessionId) {
+        const session = await createChatSession();
+        sessionId = session.id;
+      }
+      const userMessage = {
+        id: `user-${Date.now()}`,
+        role: "user",
+        content: prompt,
+      };
+      const nextMessages = [...messages, userMessage];
+      setMessages(nextMessages);
+      setDraft("");
+      setStreamStatus("waiting");
+      setSendStatus("sending");
+      const response = await fetch(`${apiOrigin}/api/chat/sessions/${sessionId}/stream`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           message: prompt,
-          messages: nextMessages
-            .filter((message) => message.includeInHistory !== false)
-            .map(({ role, content }) => ({ role, content })),
           previous_response_id: previousResponseId,
         }),
       });
@@ -243,6 +379,8 @@ function App() {
       }
       setStreamStatus("complete");
       setSendStatus("complete");
+      await loadSessionDetail(sessionId);
+      await loadChatSessions();
     } catch (error) {
       setStreamStatus("interrupted");
       setSendStatus("interrupted");
@@ -252,6 +390,8 @@ function App() {
           error instanceof Error ? error.message : "chat stream failed",
         ),
       );
+    } finally {
+      submitInFlightRef.current = false;
     }
   }
 
@@ -274,6 +414,11 @@ function App() {
                 Bring your account online, then manage chat requests, skills,
                 and activity from one composed operator workspace.
               </p>
+              {authError ? (
+                <p className="mt-5 max-w-2xl rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold leading-6 text-rose-900">
+                  Login failed: {authError}
+                </p>
+              ) : null}
               <div className="mt-8 flex flex-wrap gap-3">
                 <button
                   className={primaryButton}
@@ -394,14 +539,22 @@ function App() {
 
         {activePage === "chat" ? (
           <ChatPage
+            chatSessions={chatSessions}
             draft={draft}
             isSending={isSending}
             latestAssistantText={latestAssistantText}
             messages={messages}
+            onCreateSession={createChatSession}
+            onDeleteSessionForever={deleteChatSessionForever}
             onDraftChange={setDraft}
+            onSaveMemory={createMemory}
+            onSelectSession={loadSessionDetail}
             onSubmit={handleSubmit}
+            onUpdateSession={updateChatSession}
+            selectedSessionId={selectedSessionId}
             sendStatus={sendStatus}
             sendStatusDetails={sendStatusDetails}
+            sessionStatus={sessionStatus}
           />
         ) : null}
         {activePage === "tasks" ? (
@@ -416,6 +569,15 @@ function App() {
             selectedTaskId={selectedTaskId}
             status={taskStatus}
             tasks={tasks}
+          />
+        ) : null}
+        {activePage === "memory" ? (
+          <MemoryPage
+            memories={memories}
+            memoryDraft={memoryDraft}
+            memoryStatus={memoryStatus}
+            onCreateMemory={createMemory}
+            onMemoryDraftChange={setMemoryDraft}
           />
         ) : null}
         {activePage === "skills" ? <SkillsPage /> : null}
@@ -589,20 +751,97 @@ function TaskDetail({ task, onCancelTask }) {
 }
 
 function ChatPage({
+  chatSessions,
   draft,
   isSending,
   latestAssistantText,
   messages,
+  onCreateSession,
+  onDeleteSessionForever,
   onDraftChange,
+  onSaveMemory,
+  onSelectSession,
   onSubmit,
+  onUpdateSession,
+  selectedSessionId,
   sendStatus,
   sendStatusDetails,
+  sessionStatus,
 }) {
+  const selectedSession = chatSessions.find((item) => item.id === selectedSessionId);
+  const memoryEnabled = selectedSession?.memory_enabled ?? true;
+
   return (
     <section
-      className="grid min-h-0 gap-4 lg:h-full xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:grid-rows-[auto_minmax(0,1fr)_auto]"
+      className="grid min-h-0 gap-4 lg:h-full xl:grid-cols-[260px_minmax(0,1fr)_minmax(300px,380px)] xl:grid-rows-[auto_minmax(0,1fr)_auto]"
       aria-label="Chatbox View"
     >
+      <aside
+        className={`${panelClass} grid content-start gap-3 overflow-hidden p-4 xl:row-span-3`}
+        aria-label="Chat sessions"
+      >
+        <PanelHeading title="Sessions" meta={sessionStatus} />
+        <button className={secondaryButton} type="button" onClick={onCreateSession}>
+          New chat
+        </button>
+        <div className="grid max-h-[48vh] gap-2 overflow-y-auto overscroll-contain pr-1 xl:max-h-none">
+          {chatSessions.length ? (
+            chatSessions.map((session) => (
+              <button
+                className={`grid gap-1 rounded-lg border p-3 text-left ${
+                  selectedSessionId === session.id
+                    ? "border-emerald-700 bg-emerald-50"
+                    : "border-slate-200 bg-white"
+                }`}
+                type="button"
+                onClick={() => onSelectSession(session.id)}
+                key={session.id}
+              >
+                <strong className="truncate text-sm text-slate-950">
+                  {session.title}
+                </strong>
+                <span className="text-xs font-extrabold uppercase text-slate-500">
+                  memory {session.memory_enabled ? "on" : "off"}
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="rounded-lg border border-dashed border-slate-300 p-3 text-sm text-slate-600">
+              Start a new chat session.
+            </p>
+          )}
+        </div>
+        {selectedSessionId ? (
+          <div className="grid gap-2">
+            <button
+              className={secondaryButton}
+              type="button"
+              onClick={() =>
+                onUpdateSession(selectedSessionId, {
+                  memory_enabled: !memoryEnabled,
+                })
+              }
+            >
+              memoryEnabled {memoryEnabled ? "on" : "off"}
+            </button>
+            <button
+              className={secondaryButton}
+              type="button"
+              onClick={() => onUpdateSession(selectedSessionId, { status: "archived" })}
+            >
+              Archive
+            </button>
+            <button
+              className={secondaryButton}
+              type="button"
+              onClick={() => onDeleteSessionForever(selectedSessionId)}
+            >
+              Delete forever
+            </button>
+          </div>
+        ) : null}
+      </aside>
+
       <section
         className={`${panelClass} grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.95fr)] lg:items-center xl:col-span-2`}
         aria-label="Message send progress"
@@ -652,6 +891,13 @@ function ChatPage({
                 {message.role}
               </span>
               <p className="whitespace-pre-wrap">{message.content}</p>
+              <button
+                className="justify-self-start text-xs font-extrabold uppercase text-emerald-800"
+                type="button"
+                onClick={() => onSaveMemory(message.content)}
+              >
+                Save to memory
+              </button>
             </article>
           ))}
           {isSending ? (
@@ -725,6 +971,58 @@ function SkillsPage() {
   );
 }
 
+function MemoryPage({
+  memories,
+  memoryDraft,
+  memoryStatus,
+  onCreateMemory,
+  onMemoryDraftChange,
+}) {
+  return (
+    <section className="grid content-start gap-4" aria-label="Memory page">
+      <section className={`${panelClass} grid gap-3 p-4`}>
+        <PanelHeading title="Pinned memories" meta={memoryStatus} />
+        <form
+          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_132px]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onCreateMemory();
+          }}
+        >
+          <textarea
+            className="min-h-20 rounded-lg border border-slate-300 px-3 py-3 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+            value={memoryDraft}
+            onChange={(event) => onMemoryDraftChange(event.target.value)}
+            placeholder="Add a pinned memory..."
+          />
+          <button className={primaryButton} type="submit">
+            Add memory
+          </button>
+        </form>
+        <div className="grid gap-2">
+          {memories.length ? (
+            memories.map((memory) => (
+              <article
+                className="rounded-lg border border-slate-200 bg-white p-3"
+                key={memory.id}
+              >
+                <span className="text-xs font-extrabold uppercase text-slate-500">
+                  {memory.status}
+                </span>
+                <p className="mt-1 leading-6 text-slate-700">{memory.content}</p>
+              </article>
+            ))
+          ) : (
+            <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">
+              Pinned memories will appear here.
+            </p>
+          )}
+        </div>
+      </section>
+    </section>
+  );
+}
+
 function ActivityPage({ sendStatusDetails, streamStatus }) {
   return (
     <section
@@ -771,6 +1069,11 @@ function initialView() {
   return params.get("view") === "chat" || params.get("connected") === "1"
     ? "app"
     : "login";
+}
+
+function initialAuthError() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("auth_error");
 }
 
 const requestSteps = [

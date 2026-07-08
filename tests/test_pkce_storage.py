@@ -107,6 +107,25 @@ class PkceStorageTest(unittest.TestCase):
         assert record is not None
         self.assertEqual(record.access_token, "access")
 
+    def test_latest_token_record_returns_most_recent_valid_login(self) -> None:
+        self.store.save_token_record(
+            subject="personal-user",
+            access_token="personal-access",
+            expires_in_seconds=60,
+        )
+        self.clock.advance(5)
+        self.store.save_token_record(
+            subject="school-user",
+            access_token="school-access",
+            expires_in_seconds=60,
+        )
+
+        record = self.store.latest_token_record()
+
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertEqual(record.subject, "school-user")
+
     def test_purge_expired_removes_pkce_and_token_records(self) -> None:
         self.store.create_pkce_record(
             state="old",

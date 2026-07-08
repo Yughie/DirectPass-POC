@@ -9,9 +9,14 @@ from agent_harness.app import app, metrics_hub, read_state
 from agent_harness import app as app_module
 from directpass_harness import CodexAPIError, FilePkceTokenStore, SseEvent
 from directpass_harness import FileTaskStore
+from directpass_harness.chat_persistence import ChatPersistenceStore
 
 
 class StateApiTest(unittest.TestCase):
+    def setUp(self) -> None:
+        original_identity = app_module.active_chat_identity
+        self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
     def restore_previous_response_support(self, original: dict[str, bool]) -> None:
         app_module.chat_previous_response_support.clear()
         app_module.chat_previous_response_support.update(original)
@@ -40,7 +45,7 @@ class StateApiTest(unittest.TestCase):
                 {
                     "DIRECTPASS_AUTHORIZATION_URL": "https://auth.example/authorize",
                     "DIRECTPASS_CLIENT_ID": "client-123",
-                    "DIRECTPASS_REDIRECT_URI": "http://127.0.0.1:8000/api/auth/callback",
+                    "DIRECTPASS_REDIRECT_URI": "http://localhost:1455/auth/callback",
                 },
             ):
                 response = app_module.api_auth_start()
@@ -48,18 +53,19 @@ class StateApiTest(unittest.TestCase):
             location = response.headers["location"]
             self.assertTrue(
                 location.startswith(
-                    "https://auth.openai.com/oauth/authorize?"
+                    "https://auth.example/authorize?"
                     "response_type=code&"
-                    "client_id=app_EMoamEEZ73f0CkXaXp7hrann&"
+                    "client_id=client-123&"
                     "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&"
                     "scope=openid+profile+email+offline_access&"
                     "id_token_add_organizations=true&"
                     "codex_cli_simplified_flow=true&"
+                    "originator=openclaw&"
                     "code_challenge_method=S256&"
                 )
             )
             query = app_module.parse.parse_qs(app_module.parse.urlparse(location).query)
-            self.assertEqual(query["client_id"][0], "app_EMoamEEZ73f0CkXaXp7hrann")
+            self.assertEqual(query["client_id"][0], "client-123")
             self.assertEqual(
                 query["redirect_uri"][0],
                 "http://localhost:1455/auth/callback",
@@ -67,6 +73,7 @@ class StateApiTest(unittest.TestCase):
             self.assertEqual(query["scope"][0], "openid profile email offline_access")
             self.assertEqual(query["id_token_add_organizations"][0], "true")
             self.assertEqual(query["codex_cli_simplified_flow"][0], "true")
+            self.assertEqual(query["originator"][0], "openclaw")
             self.assertEqual(query["code_challenge_method"][0], "S256")
             self.assertIn("code_challenge", query)
             state = query["state"][0]
@@ -79,7 +86,7 @@ class StateApiTest(unittest.TestCase):
             {
                 "DIRECTPASS_AUTHORIZATION_URL": "https://auth.example/authorize",
                 "DIRECTPASS_CLIENT_ID": "client-123",
-                "DIRECTPASS_REDIRECT_URI": "http://127.0.0.1:8000/api/auth/callback",
+                    "DIRECTPASS_REDIRECT_URI": "http://localhost:1455/auth/callback",
             },
         ):
             location = app_module.build_authorization_url(
@@ -89,13 +96,14 @@ class StateApiTest(unittest.TestCase):
 
         self.assertEqual(
             location,
-            "https://auth.openai.com/oauth/authorize?"
+            "https://auth.example/authorize?"
             "response_type=code&"
-            "client_id=app_EMoamEEZ73f0CkXaXp7hrann&"
+            "client_id=client-123&"
             "redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&"
             "scope=openid+profile+email+offline_access&"
             "id_token_add_organizations=true&"
             "codex_cli_simplified_flow=true&"
+            "originator=openclaw&"
             "code_challenge_method=S256&"
             "code_challenge=challenge-dynamic&"
             "state=state+dynamic",
@@ -146,6 +154,53 @@ class StateApiTest(unittest.TestCase):
             self.assertEqual(stored.refresh_token, "refresh-1")
             self.assertEqual(stored.scopes, ("openid", "profile"))
 
+    def test_auth_callback_switches_active_chat_identity(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
+            original_store = app_module.token_store
+            original_exchange = app_module.auth_code_exchanger
+            original_identity = app_module.active_chat_identity
+            app_module.token_store = store
+            self.addCleanup(setattr, app_module, "token_store", original_store)
+            self.addCleanup(setattr, app_module, "auth_code_exchanger", original_exchange)
+            self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
+            def exchange_personal(**_kwargs):
+                return {
+                    "sub": "personal-user",
+                    "access_token": "personal-access",
+                    "expires_in": 120,
+                }
+
+            personal = store.create_pkce_record(
+                state="personal-state",
+                redirect_uri="http://localhost:1455/auth/callback",
+                scopes=["openid"],
+                code_verifier="D" * 64,
+            )
+            app_module.auth_code_exchanger = exchange_personal
+            app_module.api_auth_callback(code="code-1", state=personal.state)
+
+            self.assertEqual(app_module.current_chat_identity(), ("personal-user", None))
+
+            def exchange_school(**_kwargs):
+                return {
+                    "sub": "school-user",
+                    "access_token": "school-access",
+                    "expires_in": 120,
+                }
+
+            school = store.create_pkce_record(
+                state="school-state",
+                redirect_uri="http://localhost:1455/auth/callback",
+                scopes=["openid"],
+                code_verifier="E" * 64,
+            )
+            app_module.auth_code_exchanger = exchange_school
+            app_module.api_auth_callback(code="code-2", state=school.state)
+
+            self.assertEqual(app_module.current_chat_identity(), ("school-user", None))
+
     def test_auth_callback_listener_exchanges_token_and_returns_close_script(self) -> None:
         with TemporaryDirectory() as tempdir:
             store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
@@ -184,11 +239,39 @@ class StateApiTest(unittest.TestCase):
             self.assertIn("window.location.replace", body)
             self.assertEqual(captured["code"], "code-1")
             self.assertEqual(captured["code_verifier"], "B" * 64)
-            self.assertEqual(captured["redirect_uri"], "http://localhost:1455/auth/callback")
+            self.assertEqual(
+                captured["redirect_uri"],
+                "http://localhost:1455/auth/callback",
+            )
             stored = store.get_token_record("user-123")
             self.assertIsNotNone(stored)
             assert stored is not None
             self.assertEqual(stored.access_token, "access-1")
+
+    def test_api_auth_callback_surfaces_exchange_failures_to_frontend(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            store = FilePkceTokenStore(Path(tempdir) / "tokens.json")
+            record = store.create_pkce_record(
+                state="state-1",
+                redirect_uri="http://localhost:1455/auth/callback",
+                scopes=["openid"],
+                code_verifier="C" * 64,
+            )
+
+            def exchange(**_kwargs):
+                raise RuntimeError("account login failed")
+
+            original_store = app_module.token_store
+            original_exchange = app_module.auth_code_exchanger
+            app_module.token_store = store
+            app_module.auth_code_exchanger = exchange
+            self.addCleanup(setattr, app_module, "token_store", original_store)
+            self.addCleanup(setattr, app_module, "auth_code_exchanger", original_exchange)
+
+            response = app_module.api_auth_callback(code="code-1", state=record.state)
+
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("auth_error=account+login+failed", response.headers["location"])
 
     def test_api_chat_stream_compacts_messages_and_proxies_sse_events(self) -> None:
         class FakeChatClient:
@@ -235,6 +318,7 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(client.calls[0]["account_id"], "account-1")
         payload = client.calls[0]["payload"]
         self.assertIsInstance(payload["input"], list)
+        self.assertNotIn("id", payload["input"][0])
         self.assertEqual(payload["input"][0]["content"][0]["type"], "input_text")
         self.assertEqual(payload["input"][0]["content"][0]["text"], "latest request")
         self.assertIn("instructions", payload)
@@ -245,6 +329,220 @@ class StateApiTest(unittest.TestCase):
         self.assertTrue(payload["stream"])
         self.assertIn("event: response.output_text.delta\n", lines)
         self.assertIn('data: {"delta":"hello"}\n', lines)
+
+    def test_chat_session_routes_are_registered_for_frontend_requests(self) -> None:
+        route_paths = {getattr(route, "path", None) for route in app.routes}
+
+        self.assertIn("/api/chat/sessions", route_paths)
+        self.assertIn("/api/chat/sessions/{session_id}", route_paths)
+        self.assertIn("/api/chat/sessions/{session_id}/stream", route_paths)
+        self.assertIn("/api/memory", route_paths)
+        self.assertIn("/api/memory/{memory_id}", route_paths)
+
+    def test_chat_sessions_default_to_current_logged_in_identity(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.chat_store
+            original_identity = app_module.active_chat_identity
+            store = ChatPersistenceStore(Path(tempdir) / "chat.sqlite3")
+            app_module.chat_store = store
+            self.addCleanup(setattr, app_module, "chat_store", original_store)
+            self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
+            app_module.set_current_chat_identity("personal-user", None)
+            personal = app_module.api_create_chat_session({"title": "Personal chat"})
+            personal_list = app_module.api_list_chat_sessions()
+
+            app_module.set_current_chat_identity("school-user", None)
+            school_list = app_module.api_list_chat_sessions()
+            school = app_module.api_create_chat_session({"title": "School chat"})
+
+            app_module.set_current_chat_identity("personal-user", None)
+            personal_list_again = app_module.api_list_chat_sessions()
+
+        self.assertEqual(personal["subject"], "personal-user")
+        self.assertEqual([session["id"] for session in personal_list["sessions"]], [personal["id"]])
+        self.assertEqual(school_list["sessions"], [])
+        self.assertEqual(school["subject"], "school-user")
+        self.assertEqual(
+            [session["id"] for session in personal_list_again["sessions"]],
+            [personal["id"]],
+        )
+
+    def test_session_stream_persists_user_and_assistant_messages(self) -> None:
+        class FakeChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"saved reply"}',
+                        event_id="evt-1",
+                    )
+                ]
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.chat_store
+            original_client = app_module.chat_network_client
+            store = ChatPersistenceStore(Path(tempdir) / "chat.sqlite3")
+            client = FakeChatClient()
+            app_module.chat_store = store
+            app_module.chat_network_client = client
+            self.addCleanup(setattr, app_module, "chat_store", original_store)
+            self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+
+            session = app_module.api_create_chat_session(
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "title": "Debug chat",
+                }
+            )
+            response = app_module.api_chat_session_stream(
+                session["id"],
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "message": "Hellow is this working?",
+                },
+            )
+            if hasattr(response.body_iterator, "__aiter__"):
+                lines = asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                lines = list(response.body_iterator)
+            detail = app_module.api_get_chat_session(
+                session["id"],
+                subject="user-123",
+                account_id="account-1",
+            )
+
+        self.assertEqual(client.calls[0]["subject"], "user-123")
+        self.assertEqual(client.calls[0]["account_id"], "account-1")
+        self.assertIn('data: {"delta":"saved reply"}\n', lines)
+        self.assertEqual(
+            [(message["role"], message["content"]) for message in detail["messages"]],
+            [
+                ("user", "Hellow is this working?"),
+                ("assistant", "saved reply"),
+            ],
+        )
+
+    def test_session_stream_does_not_persist_duplicate_adjacent_user_message(self) -> None:
+        class FakeChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"delta":"single reply"}',
+                    )
+                ]
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.chat_store
+            original_client = app_module.chat_network_client
+            store = ChatPersistenceStore(Path(tempdir) / "chat.sqlite3")
+            client = FakeChatClient()
+            app_module.chat_store = store
+            app_module.chat_network_client = client
+            self.addCleanup(setattr, app_module, "chat_store", original_store)
+            self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+
+            session = app_module.api_create_chat_session(
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "title": "Duplicate guard",
+                }
+            )
+            store.append_message(session["id"], role="user", content="same prompt")
+
+            response = app_module.api_chat_session_stream(
+                session["id"],
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "message": "same prompt",
+                },
+            )
+            if hasattr(response.body_iterator, "__aiter__"):
+                asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                list(response.body_iterator)
+            detail = app_module.api_get_chat_session(
+                session["id"],
+                subject="user-123",
+                account_id="account-1",
+            )
+
+        self.assertEqual(
+            [(message["role"], message["content"]) for message in detail["messages"]],
+            [
+                ("user", "same prompt"),
+                ("assistant", "single reply"),
+            ],
+        )
+
+    def test_session_stream_ignores_full_text_done_event_when_persisting_assistant(self) -> None:
+        class FakeChatClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    SseEvent(
+                        event="response.output_text.delta",
+                        data='{"type":"response.output_text.delta","delta":"single reply"}',
+                    ),
+                    SseEvent(
+                        event="response.output_text.done",
+                        data='{"type":"response.output_text.done","text":"single reply"}',
+                    ),
+                ]
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.chat_store
+            original_client = app_module.chat_network_client
+            store = ChatPersistenceStore(Path(tempdir) / "chat.sqlite3")
+            client = FakeChatClient()
+            app_module.chat_store = store
+            app_module.chat_network_client = client
+            self.addCleanup(setattr, app_module, "chat_store", original_store)
+            self.addCleanup(setattr, app_module, "chat_network_client", original_client)
+
+            session = app_module.api_create_chat_session(
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "title": "Done event guard",
+                }
+            )
+            response = app_module.api_chat_session_stream(
+                session["id"],
+                {
+                    "subject": "user-123",
+                    "account_id": "account-1",
+                    "message": "test done event",
+                },
+            )
+            if hasattr(response.body_iterator, "__aiter__"):
+                asyncio.run(collect_async_lines(response.body_iterator))
+            else:
+                list(response.body_iterator)
+            detail = app_module.api_get_chat_session(
+                session["id"],
+                subject="user-123",
+                account_id="account-1",
+            )
+
+        self.assertEqual(detail["messages"][-1]["role"], "assistant")
+        self.assertEqual(detail["messages"][-1]["content"], "single reply")
 
     def test_api_stream_sends_connection_and_metric_events(self) -> None:
         websocket = FakeWebSocket(stop_after=2)
@@ -462,6 +760,9 @@ class StateApiTest(unittest.TestCase):
             [item["role"] for item in client.calls[1]["payload"]["input"]],
             ["user", "assistant", "user"],
         )
+        self.assertTrue(
+            all("id" not in item for item in client.calls[1]["payload"]["input"])
+        )
         self.assertEqual(
             [item["content"][0]["type"] for item in client.calls[1]["payload"]["input"]],
             ["input_text", "output_text", "input_text"],
@@ -494,30 +795,20 @@ class StateApiTest(unittest.TestCase):
 
     @patch("agent_harness.app.recover_durable_tasks")
     @patch("agent_harness.app.uvicorn.Server")
-    def test_lifespan_starts_and_stops_auth_listener_server(
+    def test_lifespan_recovers_tasks_without_starting_auth_listener(
         self,
         mock_server_class,
         mock_recover,
     ) -> None:
-        mock_server = mock_server_class.return_value
-        mock_server.serve = unittest.mock.AsyncMock()
-
         from agent_harness.app import lifespan
-        
+
         async def run_lifespan():
             async with lifespan(app):
                 pass
-                
+
         asyncio.run(run_lifespan())
-        
-        mock_server_class.assert_called_once()
-        config = mock_server_class.call_args[0][0]
-        self.assertEqual(config.app, app_module.auth_listener_app)
-        self.assertEqual(getattr(config, "host"), "localhost")
-        self.assertEqual(config.port, 1455)
-        
-        mock_server.serve.assert_called_once()
-        self.assertTrue(mock_server.should_exit)
+
+        mock_server_class.assert_not_called()
         mock_recover.assert_called_once()
 
 

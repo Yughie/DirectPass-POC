@@ -13,7 +13,7 @@ class CodexPayloadTest(unittest.TestCase):
         self.assertEqual(len(payload["input"]), 1)
         user_item = payload["input"][0]
         self.assertEqual(user_item["type"], "message")
-        self.assertTrue(user_item["id"].startswith("msg_"))
+        self.assertNotIn("id", user_item)
         self.assertEqual(user_item["role"], "user")
         self.assertEqual(
             user_item["content"],
@@ -62,6 +62,7 @@ class CodexPayloadTest(unittest.TestCase):
             [item["content"][0]["type"] for item in payload["input"]],
             ["output_text", "input_text", "output_text", "input_text"],
         )
+        self.assertTrue(all("id" not in item for item in payload["input"]))
         self.assertEqual(payload["input"][-1]["content"][0]["text"], "continue")
 
     def test_network_layer_preserves_responses_payload_fields(self) -> None:

@@ -1,4 +1,4 @@
-.PHONY: setup test dev check require-uv require-venv
+.PHONY: setup test frontend-build dev check require-uv require-venv
 
 UV ?= uv
 UV_CACHE_DIR ?= .uv-cache
@@ -19,12 +19,15 @@ setup: require-uv
 test: require-venv
 	PYTHONPATH=src $(UV_RUN_CMD) python -m unittest discover -s tests -p "test_*.py"
 
+frontend-build:
+	cd frontend && npm run build
+
 dev: require-venv
 	@set -e; \
 	trap 'kill 0' INT TERM EXIT; \
 	PYTHONPATH=src $(UV_RUN_CMD) python -m uvicorn agent_harness.app:app --reload --host 127.0.0.1 --port 8000 & \
+	PYTHONPATH=src $(UV_RUN_CMD) python -m uvicorn agent_harness.app:auth_listener_app --host localhost --port 1455 & \
 	cd frontend && VITE_API_ORIGIN=http://127.0.0.1:8000 npm run dev -- --port 5173 & \
 	wait
 
-check: require-venv
-	PYTHONPATH=src $(UV_RUN_CMD) python .agents/skills/verify_task/run.py
+check: test frontend-build
