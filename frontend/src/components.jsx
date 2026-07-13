@@ -201,7 +201,6 @@ export function ChatPage({
   chatSessions,
   draft,
   isSending,
-  latestAssistantText,
   messages,
   onCreateSession,
   onDeleteSessionForever,
@@ -220,7 +219,7 @@ export function ChatPage({
 
   return (
     <section
-      className="grid min-h-0 gap-4 lg:h-full xl:grid-cols-[260px_minmax(0,1fr)_minmax(300px,380px)] xl:grid-rows-[auto_minmax(0,1fr)_auto]"
+      className="grid min-h-0 gap-4 lg:h-full xl:grid-cols-[260px_minmax(0,1fr)] xl:grid-rows-[auto_minmax(0,1fr)_auto]"
       aria-label="Chatbox View"
     >
       <aside
@@ -290,7 +289,7 @@ export function ChatPage({
       </aside>
 
       <section
-        className={`${panelClass} grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.95fr)] lg:items-center xl:col-span-2`}
+        className={`${panelClass} grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(420px,0.95fr)] lg:items-center`}
         aria-label="Message send progress"
       >
         <div>
@@ -337,7 +336,7 @@ export function ChatPage({
               <span className="text-xs font-extrabold uppercase text-slate-500">
                 {message.role}
               </span>
-              <p className="whitespace-pre-wrap">{message.content}</p>
+              <MarkdownText text={message.content} />
               <button
                 className="justify-self-start text-xs font-extrabold uppercase text-emerald-800"
                 type="button"
@@ -360,17 +359,6 @@ export function ChatPage({
           ) : null}
         </div>
       </section>
-
-      <aside
-        className={`${panelClass} grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-4 xl:row-span-2`}
-        aria-label="Live assistant response"
-      >
-        <PanelHeading title="Assistant stream" meta="Live text" />
-        <pre className="min-h-0 max-h-[38vh] overflow-y-auto overscroll-contain whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-sm leading-6 text-slate-50 lg:max-h-none">
-          {latestAssistantText ||
-            "Assistant output will appear here as it streams."}
-        </pre>
-      </aside>
 
       <form
         className={`${panelClass} grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_116px]`}
@@ -509,6 +497,63 @@ export function StatusMetric({ label, value }) {
       <strong className="break-words text-slate-950">{value}</strong>
     </article>
   );
+}
+
+function MarkdownText({ text, dark = false }) {
+  const lines = text.split(/\r?\n/);
+  const blocks = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const Tag = `h${Math.min(heading[1].length, 3)}`;
+      blocks.push(
+        <Tag className={headingClass(heading[1].length, dark)} key={index}>
+          {parseInline(heading[2])}
+        </Tag>,
+      );
+      continue;
+    }
+    if (/^\s*-{3,}\s*$/.test(line)) {
+      blocks.push(<hr className={dark ? "border-slate-700" : "border-slate-200"} key={index} />);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*]\s+(.+)$/);
+    if (bullet) {
+      blocks.push(
+        <ul className="list-disc pl-5" key={index}>
+          <li>{parseInline(bullet[1])}</li>
+        </ul>,
+      );
+      continue;
+    }
+    blocks.push(line ? <p key={index}>{parseInline(line)}</p> : <br key={index} />);
+  }
+
+  return <div className="grid gap-2 whitespace-pre-wrap break-words">{blocks}</div>;
+}
+
+function headingClass(level, dark) {
+  const color = dark ? "text-white" : "text-slate-950";
+  if (level === 1) return `text-xl font-black leading-7 ${color}`;
+  if (level === 2) return `text-lg font-black leading-7 ${color}`;
+  return `text-base font-extrabold leading-6 ${color}`;
+}
+
+function parseInline(text) {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*)/g).map((part, index) => {
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code className="rounded bg-black/10 px-1 font-mono text-[0.95em]" key={index}>{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
 }
 
 function stepStatusClass(stepId, sendStatus) {

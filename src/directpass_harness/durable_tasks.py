@@ -400,6 +400,7 @@ class DurableTaskWorker:
                     answer_parts: list[str] = []
                     completed_answer: str | None = None
                     latest_response_id: str | None = None
+                    output_started = False
                     for event in self.provider.stream_task(task):
                         current = self.store.get_task(task_id)
                         if current is None or current.cancel_requested or current.status == "cancelled":
@@ -419,14 +420,16 @@ class DurableTaskWorker:
                         delta = _extract_delta(event, payload)
                         if delta:
                             answer_parts.append(delta)
-                            self.store.append_event(
-                                task_id,
-                                event_type="model.delta",
-                                message=delta,
-                                data={"event": event.event},
-                            )
+                            if not output_started:
+                                output_started = True
+                                self.store.append_event(
+                                    task_id,
+                                    event_type="model.streaming",
+                                    message="Model output started.",
+                                    data={"event": event.event},
+                                )
                         response_id = _extract_response_id(payload)
-                        if response_id:
+                        if response_id and response_id != latest_response_id:
                             latest_response_id = response_id
                             completed_text = _extract_completed_output_text(payload)
                             if completed_text:

@@ -9,10 +9,10 @@ def register(runtime) -> None:
         context = payload.get("context")
         if not isinstance(context, dict):
             context = {}
-        if "subject" in payload and "subject" not in context:
-            context["subject"] = payload["subject"]
-        if "account_id" in payload and "account_id" not in context:
-            context["account_id"] = payload["account_id"]
+        subject, account_id = runtime.resolve_chat_identity(payload)
+        context.setdefault("subject", subject)
+        if account_id is not None:
+            context.setdefault("account_id", account_id)
         task = runtime.task_store.create_task(mode=mode, prompt=str(prompt), context=context)
         runtime.task_store.append_event(
             task.id,

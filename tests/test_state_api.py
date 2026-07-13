@@ -818,6 +818,29 @@ class StateApiTest(unittest.TestCase):
         self.assertIn("event: task.queued\n", lines)
         self.assertIn("event: task.cancelled\n", lines)
 
+    def test_task_creation_defaults_to_current_logged_in_identity(self) -> None:
+        class FakeWorker:
+            def submit(self, task_id: str) -> None:
+                pass
+
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.task_store
+            original_worker = app_module.task_worker
+            original_identity = app_module.active_chat_identity
+            app_module.task_store = FileTaskStore(Path(tempdir) / "tasks.json")
+            app_module.task_worker = FakeWorker()
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "task_worker", original_worker)
+            self.addCleanup(setattr, app_module, "active_chat_identity", original_identity)
+
+            app_module.set_current_chat_identity("personal-user", "account-1")
+            created = app_module.api_create_task(
+                {"mode": "research", "prompt": "Research long-running tasks"}
+            )
+
+        self.assertEqual(created["context"]["subject"], "personal-user")
+        self.assertEqual(created["context"]["account_id"], "account-1")
+
     def test_retry_api_requeues_failed_task_and_submits_worker(self) -> None:
         class FakeWorker:
             def __init__(self) -> None:

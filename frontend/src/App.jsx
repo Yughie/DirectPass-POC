@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { apiOrigin, streamOrigin } from "./api";
 import {
@@ -63,15 +63,6 @@ function App() {
   const pageDetails =
     navigationItems.find((item) => item.id === activePage) ??
     navigationItems[0];
-
-  const latestAssistantText = useMemo(
-    () =>
-      messages
-        .filter((message) => message.role === "assistant")
-        .map((message) => message.content)
-        .join("\n\n"),
-    [messages],
-  );
 
   useEffect(() => {
     if (view !== "app") {
@@ -248,11 +239,11 @@ function App() {
     );
   }
 
-  async function createChatSession({ resetState = true } = {}) {
+  async function createChatSession({ resetState = true, title = "New chat" } = {}) {
     const response = await fetch(`${apiOrigin}/api/chat/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "New chat" }),
+      body: JSON.stringify({ title }),
     });
     const session = await response.json();
     setChatSessions((current) => [session, ...current]);
@@ -331,9 +322,15 @@ function App() {
     submitInFlightRef.current = true;
     let sessionId = selectedSessionId;
     try {
+      const generatedTitle = titleFromPrompt(prompt);
       if (!sessionId) {
-        const session = await createChatSession({ resetState: false });
+        const session = await createChatSession({
+          resetState: false,
+          title: generatedTitle,
+        });
         sessionId = session.id;
+      } else if (shouldAutoTitleSession(chatSessions, sessionId, messages)) {
+        await updateChatSession(sessionId, { title: generatedTitle });
       }
       const userMessage = {
         id: `user-${Date.now()}`,
@@ -535,7 +532,6 @@ function App() {
             chatSessions={chatSessions}
             draft={draft}
             isSending={isSending}
-            latestAssistantText={latestAssistantText}
             messages={messages}
             onCreateSession={createChatSession}
             onDeleteSessionForever={deleteChatSessionForever}
@@ -755,6 +751,26 @@ function extractCompletedResponseId(payload) {
     return response.id;
   }
   return typeof payload.id === "string" ? payload.id : "";
+}
+
+function shouldAutoTitleSession(sessions, sessionId, messages) {
+  const session = sessions.find((item) => item.id === sessionId);
+  return (
+    session?.title === "New chat" &&
+    !messages.some((message) => message.role === "user")
+  );
+}
+
+function titleFromPrompt(prompt) {
+  return (
+    prompt
+      .replace(/[`*_#>\[\]()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .slice(0, 8)
+      .join(" ") || "New chat"
+  ).slice(0, 64);
 }
 
 createRoot(document.getElementById("root")).render(<App />);

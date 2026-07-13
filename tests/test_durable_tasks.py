@@ -80,6 +80,41 @@ class DurableTaskTest(unittest.TestCase):
         self.assertIn("task.recovered", [event.type for event in recovered_running.events])
         self.assertEqual(recovered_waiting.status, "waiting_for_approval")
 
+    def test_recovered_running_task_resumes_from_store_and_completes(self) -> None:
+        class InterruptedProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(event="response.output_text.delta", data='{"delta":"before restart"}')
+                raise SystemExit("simulated process crash")
+
+        class RecoveredProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(event="response.output_text.delta", data='{"delta":"after restart"}')
+                yield SseEvent(
+                    event="response.completed",
+                    data='{"type":"response.completed","response":{"id":"resp_recovered"}}',
+                )
+
+        with TemporaryDirectory() as tempdir:
+            task_path = Path(tempdir) / "tasks.json"
+            store = FileTaskStore(task_path)
+            task = store.create_task(mode="research", prompt="Recover this task")
+            DurableTaskWorker(store=store, provider=InterruptedProvider()).submit(task.id)
+
+            in_progress = wait_for_event(store, task.id, "model.streaming")
+            self.assertEqual(in_progress.status, "running")
+
+            restarted_store = FileTaskStore(task_path)
+            recovered = restarted_store.recover_interrupted_tasks()
+            DurableTaskWorker(store=restarted_store, provider=RecoveredProvider()).submit(task.id)
+            completed = wait_for_terminal(restarted_store, task.id)
+
+        self.assertEqual([task.id for task in recovered], [task.id])
+        self.assertEqual(completed.status, "completed")
+        self.assertEqual(completed.final_answer, "after restart")
+        self.assertEqual(completed.previous_response_id, "resp_recovered")
+        self.assertIn("task.recovered", [event.type for event in completed.events])
+        self.assertEqual(completed.attempt_count, 2)
+
     def test_worker_records_model_output_and_completion(self) -> None:
         class FakeProvider:
             def stream_task(self, task: TaskRecord):
@@ -108,7 +143,7 @@ class DurableTaskTest(unittest.TestCase):
         self.assertEqual(completed.final_answer, "hello world")
         self.assertEqual(completed.previous_response_id, "resp_1")
         self.assertIn("task.started", [event.type for event in completed.events])
-        self.assertIn("model.delta", [event.type for event in completed.events])
+        self.assertIn("model.streaming", [event.type for event in completed.events])
         self.assertIn("task.completed", [event.type for event in completed.events])
 
     def test_worker_uses_completed_response_output_when_deltas_are_absent(self) -> None:
@@ -196,6 +231,17 @@ class DurableTaskTest(unittest.TestCase):
 
         self.assertEqual(result.approval_id, "approval-1")
         self.assertEqual(result.tool_name, "read_file")
+
+
+def wait_for_event(store: FileTaskStore, task_id: str, event_type: str) -> TaskRecord:
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        task = store.get_task(task_id)
+        assert task is not None
+        if event_type in {event.type for event in task.events}:
+            return task
+        time.sleep(0.01)
+    raise AssertionError(f"task did not record {event_type}")
 
 
 def wait_for_terminal(store: FileTaskStore, task_id: str) -> TaskRecord:
