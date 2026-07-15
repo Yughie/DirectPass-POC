@@ -521,7 +521,11 @@ class DurableTaskWorker:
     def _write_artifact(self, task: TaskRecord) -> None:
         if self.artifact_dir is None:
             return
-        path = self.artifact_dir / task.id / "result.md"
+        filename = {
+            "poc-strategy-planner": "poc-strategy-report.md",
+            "poc-deck-outline": "deck-outline.md",
+        }.get(task.context.get("skill_id"), "result.md")
+        path = self.artifact_dir / task.id / filename
         path.parent.mkdir(parents=True, exist_ok=True)
         skill_id = task.context.get("skill_id")
         skill_line = f"Skill ID: {skill_id}\n" if isinstance(skill_id, str) and skill_id else ""

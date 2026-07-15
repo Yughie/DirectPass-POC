@@ -46,6 +46,7 @@ function App() {
   const [sendStatus, setSendStatus] = useState("idle");
   const [previousResponseId, setPreviousResponseId] = useState(null);
   const [taskMode, setTaskMode] = useState("research");
+  const [taskSkillId, setTaskSkillId] = useState("");
   const [taskPrompt, setTaskPrompt] = useState("");
   const [tasks, setTasks] = useState([]);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
@@ -132,6 +133,7 @@ function App() {
     setPreviousResponseId(null);
     setTasks([]);
     setSelectedTaskId(null);
+    setTaskSkillId("");
     setTaskStatus("idle");
     setChatSessions([]);
     setSelectedSessionId(null);
@@ -179,7 +181,8 @@ function App() {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        mode: taskMode,
+        mode: taskSkillId ? "research" : taskMode,
+        skill_id: taskSkillId || undefined,
         prompt,
         context: {
           previous_response_id: previousResponseId,
@@ -570,12 +573,14 @@ function App() {
             onCancelTask={handleCancelTask}
             onDeleteTask={handleDeleteTask}
             onModeChange={setTaskMode}
+            onSkillChange={setTaskSkillId}
             onViewTaskArtifact={handleViewTaskArtifact}
             onPromptChange={setTaskPrompt}
             onSelectTask={setSelectedTaskId}
             onSubmit={handleTaskSubmit}
             prompt={taskPrompt}
             selectedTaskId={selectedTaskId}
+            skillId={taskSkillId}
             status={taskStatus}
             tasks={tasks}
           />

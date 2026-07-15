@@ -164,13 +164,34 @@ class DurableTaskTest(unittest.TestCase):
                 provider=FakeProvider(),
                 artifact_dir=root / "artifacts",
             )
-            worker.submit(task.id)
+            planner_task = store.create_task(
+                mode="research",
+                prompt="Plan a POC",
+                context={"skill_id": "poc-strategy-planner"},
+            )
+            deck_task = store.create_task(
+                mode="research",
+                prompt="Outline the deck",
+                context={"skill_id": "poc-deck-outline"},
+            )
+            for queued_task in (task, planner_task, deck_task):
+                worker.submit(queued_task.id)
 
             completed = wait_for_terminal(store, task.id)
+            planner_completed = wait_for_terminal(store, planner_task.id)
+            deck_completed = wait_for_terminal(store, deck_task.id)
             artifact = root / "artifacts" / task.id / "result.md"
+            planner_artifact = root / "artifacts" / planner_task.id / "poc-strategy-report.md"
+            deck_artifact = root / "artifacts" / deck_task.id / "deck-outline.md"
             artifact_text = artifact.read_text(encoding="utf-8")
+            planner_artifact_text = planner_artifact.read_text(encoding="utf-8")
+            deck_artifact_text = deck_artifact.read_text(encoding="utf-8")
 
         self.assertEqual(completed.final_answer, "done")
+        self.assertEqual(planner_completed.final_answer, "done")
+        self.assertEqual(deck_completed.final_answer, "done")
+        self.assertIn("Skill ID: poc-strategy-planner", planner_artifact_text)
+        self.assertIn("Skill ID: poc-deck-outline", deck_artifact_text)
         self.assertEqual(
             artifact_text,
             f"# Task Result\n\nTask ID: {task.id}\nSkill ID: project-status\n\ndone\n",

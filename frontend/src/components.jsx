@@ -44,12 +44,14 @@ export function TaskDashboardPage({
   onCancelTask,
   onDeleteTask,
   onModeChange,
+  onSkillChange,
   onViewTaskArtifact,
   onPromptChange,
   onSelectTask,
   onSubmit,
   prompt,
   selectedTaskId,
+  skillId,
   status,
   tasks,
 }) {
@@ -64,6 +66,22 @@ export function TaskDashboardPage({
       <section className={`${panelClass} grid content-start gap-4 p-4`}>
         <PanelHeading title="New durable task" meta={status} />
         <form className="grid gap-3" onSubmit={onSubmit}>
+          <label className="grid gap-1 text-xs font-extrabold uppercase text-slate-600" htmlFor="task-skill">
+            Skill
+            <select
+              className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm normal-case text-slate-900"
+              id="task-skill"
+              value={skillId}
+              onChange={(event) => {
+                onSkillChange(event.target.value);
+                if (event.target.value) onModeChange("research");
+              }}
+            >
+              <option value="">General durable task</option>
+              <option value="poc-strategy-planner">POC Strategy Planner</option>
+              <option value="poc-deck-outline">POC Deck Outline</option>
+            </select>
+          </label>
           <div className="grid grid-cols-2 gap-2" aria-label="Task mode selector">
             {["research", "code"].map((item) => (
               <button
@@ -73,6 +91,7 @@ export function TaskDashboardPage({
                     : "border-slate-200 bg-white text-slate-700"
                 }`}
                 type="button"
+                disabled={Boolean(skillId)}
                 onClick={() => onModeChange(item)}
                 key={item}
               >
@@ -85,10 +104,16 @@ export function TaskDashboardPage({
             aria-label="Task prompt"
             value={prompt}
             onChange={(event) => onPromptChange(event.target.value)}
-            placeholder="Describe a long-running research or code-generation task..."
+            placeholder={
+              skillId === "poc-deck-outline"
+                ? "Paste the reviewed POC Strategy Report..."
+                : skillId
+                  ? "Paste client notes, requirements, meeting summaries, or rough ideas..."
+                  : "Describe a long-running research or code-generation task..."
+            }
           />
           <button className={primaryButton} type="submit">
-            Start task
+            {skillId ? "Run selected skill" : "Start task"}
           </button>
         </form>
 
@@ -144,6 +169,11 @@ function TaskDetail({ task, onCancelTask, onDeleteTask, onViewTaskArtifact }) {
     task.status,
   );
   const canDelete = ["completed", "failed", "cancelled"].includes(task.status);
+  const artifactName =
+    {
+      "poc-strategy-planner": "poc-strategy-report.md",
+      "poc-deck-outline": "deck-outline.md",
+    }[task.context?.skill_id] || "result.md";
 
   return (
     <section
@@ -174,7 +204,7 @@ function TaskDetail({ task, onCancelTask, onDeleteTask, onViewTaskArtifact }) {
               type="button"
               onClick={() => onViewTaskArtifact(task.id)}
             >
-              View artifact
+              View {artifactName}
             </button>
           ) : null}
           {canDelete ? (

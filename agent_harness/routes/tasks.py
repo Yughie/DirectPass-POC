@@ -51,10 +51,11 @@ def register(runtime) -> None:
 
     @runtime.app.get("/api/tasks/{task_id}/artifact")
     def api_get_task_artifact(task_id: str) -> runtime.Response:
-        path = runtime.ARTIFACT_DIR / task_id / "result.md"
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="artifact not found")
-        return runtime.Response(path.read_text(encoding="utf-8"), media_type="text/markdown")
+        for filename in ("poc-strategy-report.md", "deck-outline.md", "result.md"):
+            path = runtime.ARTIFACT_DIR / task_id / filename
+            if path.is_file():
+                return runtime.Response(path.read_text(encoding="utf-8"), media_type="text/markdown")
+        raise HTTPException(status_code=404, detail="artifact not found")
 
     @runtime.app.post("/api/tasks/{task_id}/cancel")
     def api_cancel_task(task_id: str) -> dict[str, runtime.Any]:

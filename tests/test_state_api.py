@@ -734,19 +734,16 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(connected["active_task_id"], read_state()["active_task_id"])
         self.assertEqual(websocket.sent[1], metric)
 
-    def test_api_skills_lists_local_skills(self) -> None:
-        with TemporaryDirectory() as tempdir:
-            skill_dir = Path(tempdir) / "project-status"
-            skill_dir.mkdir()
-            (skill_dir / "SKILL.md").write_text("# Project Status\n\nReport status.", encoding="utf-8")
-            original_store = app_module.skill_store
-            app_module.skill_store = LocalSkillStore(tempdir)
-            self.addCleanup(setattr, app_module, "skill_store", original_store)
+    def test_api_skills_lists_poc_skills(self) -> None:
+        original_store = app_module.skill_store
+        app_module.skill_store = LocalSkillStore(app_module.SKILL_ROOT)
+        self.addCleanup(setattr, app_module, "skill_store", original_store)
 
-            listed = app_module.api_list_skills()
+        listed = app_module.api_list_skills()
 
-        self.assertEqual(listed["skills"][0]["id"], "project-status")
-        self.assertEqual(listed["skills"][0]["title"], "Project Status")
+        skill_ids = [skill["id"] for skill in listed["skills"]]
+        self.assertIn("poc-strategy-planner", skill_ids)
+        self.assertIn("poc-deck-outline", skill_ids)
 
     def test_task_provider_builds_mode_specific_payload_for_chatgpt_connector(self) -> None:
         class FakeNetworkClient:
@@ -882,34 +879,35 @@ class StateApiTest(unittest.TestCase):
         self.assertIn("event: task.queued\n", lines)
         self.assertIn("event: task.cancelled\n", lines)
 
-    def test_task_create_stores_skill_id_and_rejects_unknown_skill(self) -> None:
+    def test_task_create_uses_poc_deck_outline_and_rejects_unknown_skill(self) -> None:
         class FakeWorker:
             def submit(self, task_id: str) -> None:
                 pass
 
         with TemporaryDirectory() as tempdir:
-            skill_dir = Path(tempdir) / "project-status"
-            skill_dir.mkdir()
-            (skill_dir / "SKILL.md").write_text("# Project Status\n", encoding="utf-8")
             original_store = app_module.task_store
             original_worker = app_module.task_worker
             original_skills = app_module.skill_store
             app_module.task_store = FileTaskStore(Path(tempdir) / "tasks.json")
             app_module.task_worker = FakeWorker()
-            app_module.skill_store = LocalSkillStore(tempdir)
+            app_module.skill_store = LocalSkillStore(app_module.SKILL_ROOT)
             self.addCleanup(setattr, app_module, "task_store", original_store)
             self.addCleanup(setattr, app_module, "task_worker", original_worker)
             self.addCleanup(setattr, app_module, "skill_store", original_skills)
 
             created = app_module.api_create_task(
-                {"mode": "research", "prompt": "Status", "skill_id": "project-status"}
+                {
+                    "mode": "research",
+                    "prompt": "Create a deck outline",
+                    "skill_id": "poc-deck-outline",
+                }
             )
             with self.assertRaises(app_module.HTTPException) as raised:
                 app_module.api_create_task(
                     {"mode": "research", "prompt": "Status", "skill_id": "missing"}
                 )
 
-        self.assertEqual(created["context"]["skill_id"], "project-status")
+        self.assertEqual(created["context"]["skill_id"], "poc-deck-outline")
         self.assertEqual(raised.exception.status_code, 400)
 
     def test_task_creation_defaults_to_current_logged_in_identity(self) -> None:
@@ -942,13 +940,23 @@ class StateApiTest(unittest.TestCase):
             app_module.ARTIFACT_DIR = root / "artifacts"
             self.addCleanup(setattr, app_module, "ARTIFACT_DIR", original_artifact_dir)
             artifact = app_module.ARTIFACT_DIR / "task_123" / "result.md"
+            planner_artifact = app_module.ARTIFACT_DIR / "task_456" / "poc-strategy-report.md"
+            deck_artifact = app_module.ARTIFACT_DIR / "task_789" / "deck-outline.md"
             artifact.parent.mkdir(parents=True)
+            planner_artifact.parent.mkdir(parents=True)
+            deck_artifact.parent.mkdir(parents=True)
             artifact.write_text("# Task Result\n\nhello", encoding="utf-8")
+            planner_artifact.write_text("# POC Strategy Report", encoding="utf-8")
+            deck_artifact.write_text("# POC Deck Outline", encoding="utf-8")
 
             response = app_module.api_get_task_artifact("task_123")
+            planner_response = app_module.api_get_task_artifact("task_456")
+            deck_response = app_module.api_get_task_artifact("task_789")
 
         self.assertEqual(response.media_type, "text/markdown")
         self.assertEqual(response.body.decode("utf-8"), "# Task Result\n\nhello")
+        self.assertEqual(planner_response.body.decode("utf-8"), "# POC Strategy Report")
+        self.assertEqual(deck_response.body.decode("utf-8"), "# POC Deck Outline")
 
     def test_delete_task_api_removes_terminal_task_and_artifact(self) -> None:
         with TemporaryDirectory() as tempdir:
