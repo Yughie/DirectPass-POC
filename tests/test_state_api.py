@@ -10,7 +10,7 @@ from unittest.mock import patch
 from agent_harness.app import app, metrics_hub, read_state
 from agent_harness import app as app_module
 from directpass_harness import CodexAPIError, FilePkceTokenStore, SseEvent
-from directpass_harness import FileTaskStore
+from directpass_harness import FileTaskStore, LocalSkillStore
 from directpass_harness.chat_persistence import ChatPersistenceStore
 
 
@@ -734,6 +734,20 @@ class StateApiTest(unittest.TestCase):
         self.assertEqual(connected["active_task_id"], read_state()["active_task_id"])
         self.assertEqual(websocket.sent[1], metric)
 
+    def test_api_skills_lists_local_skills(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            skill_dir = Path(tempdir) / "project-status"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text("# Project Status\n\nReport status.", encoding="utf-8")
+            original_store = app_module.skill_store
+            app_module.skill_store = LocalSkillStore(tempdir)
+            self.addCleanup(setattr, app_module, "skill_store", original_store)
+
+            listed = app_module.api_list_skills()
+
+        self.assertEqual(listed["skills"][0]["id"], "project-status")
+        self.assertEqual(listed["skills"][0]["title"], "Project Status")
+
     def test_task_provider_builds_mode_specific_payload_for_chatgpt_connector(self) -> None:
         class FakeNetworkClient:
             def __init__(self) -> None:
@@ -771,7 +785,57 @@ class StateApiTest(unittest.TestCase):
         self.assertIn("DirectPass Code", payload["instructions"])
         self.assertIn("durable code-generation task", payload["input"][0]["content"][0]["text"])
         self.assertEqual(payload["previous_response_id"], "resp_previous")
-        self.assertEqual(payload["tool_choice"], "auto")
+        self.assertNotIn("tools", payload)
+        self.assertNotIn("tool_choice", payload)
+
+    def test_task_provider_retries_without_previous_response_id_when_unsupported(self) -> None:
+        class FakeNetworkClient:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def stream_user_request(self, **kwargs):
+                self.calls.append(kwargs)
+                if len(self.calls) == 1:
+                    raise CodexAPIError(400, '{"detail":"Unsupported parameter: previous_response_id"}')
+                return [SseEvent(event="response.output_text.delta", data='{"delta":"ok"}')]
+
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(
+                mode="research",
+                prompt="Retry without previous response",
+                context={"previous_response_id": "resp_old"},
+            )
+            client = FakeNetworkClient()
+
+            events = list(app_module.ChatGptTaskProvider(client).stream_task(task))
+
+        self.assertEqual(events[0].data, '{"delta":"ok"}')
+        self.assertEqual(client.calls[0]["payload"]["previous_response_id"], "resp_old")
+        self.assertNotIn("previous_response_id", client.calls[1]["payload"])
+
+    def test_task_with_skill_id_injects_skill_instructions(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            skill_dir = Path(tempdir) / "project-status"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text("# Project Status\n\nUse status sections.", encoding="utf-8")
+            original_store = app_module.skill_store
+            app_module.skill_store = LocalSkillStore(tempdir)
+            self.addCleanup(setattr, app_module, "skill_store", original_store)
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(
+                mode="research",
+                prompt="Summarize the repo",
+                context={"skill_id": "project-status"},
+            )
+
+            payload = app_module.task_request_payload(task)
+
+        self.assertIn("DirectPass Research", payload["instructions"])
+        self.assertIn("Skill instructions (project-status)", payload["instructions"])
+        self.assertIn("Use status sections", payload["instructions"])
+        self.assertNotIn("tools", payload)
+        self.assertNotIn("tool_choice", payload)
 
     def test_task_apis_create_list_detail_cancel_and_stream_events(self) -> None:
         class FakeWorker:
@@ -818,6 +882,36 @@ class StateApiTest(unittest.TestCase):
         self.assertIn("event: task.queued\n", lines)
         self.assertIn("event: task.cancelled\n", lines)
 
+    def test_task_create_stores_skill_id_and_rejects_unknown_skill(self) -> None:
+        class FakeWorker:
+            def submit(self, task_id: str) -> None:
+                pass
+
+        with TemporaryDirectory() as tempdir:
+            skill_dir = Path(tempdir) / "project-status"
+            skill_dir.mkdir()
+            (skill_dir / "SKILL.md").write_text("# Project Status\n", encoding="utf-8")
+            original_store = app_module.task_store
+            original_worker = app_module.task_worker
+            original_skills = app_module.skill_store
+            app_module.task_store = FileTaskStore(Path(tempdir) / "tasks.json")
+            app_module.task_worker = FakeWorker()
+            app_module.skill_store = LocalSkillStore(tempdir)
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "task_worker", original_worker)
+            self.addCleanup(setattr, app_module, "skill_store", original_skills)
+
+            created = app_module.api_create_task(
+                {"mode": "research", "prompt": "Status", "skill_id": "project-status"}
+            )
+            with self.assertRaises(app_module.HTTPException) as raised:
+                app_module.api_create_task(
+                    {"mode": "research", "prompt": "Status", "skill_id": "missing"}
+                )
+
+        self.assertEqual(created["context"]["skill_id"], "project-status")
+        self.assertEqual(raised.exception.status_code, 400)
+
     def test_task_creation_defaults_to_current_logged_in_identity(self) -> None:
         class FakeWorker:
             def submit(self, task_id: str) -> None:
@@ -840,6 +934,58 @@ class StateApiTest(unittest.TestCase):
 
         self.assertEqual(created["context"]["subject"], "personal-user")
         self.assertEqual(created["context"]["account_id"], "account-1")
+
+    def test_task_artifact_api_returns_markdown(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            original_artifact_dir = app_module.ARTIFACT_DIR
+            app_module.ARTIFACT_DIR = root / "artifacts"
+            self.addCleanup(setattr, app_module, "ARTIFACT_DIR", original_artifact_dir)
+            artifact = app_module.ARTIFACT_DIR / "task_123" / "result.md"
+            artifact.parent.mkdir(parents=True)
+            artifact.write_text("# Task Result\n\nhello", encoding="utf-8")
+
+            response = app_module.api_get_task_artifact("task_123")
+
+        self.assertEqual(response.media_type, "text/markdown")
+        self.assertEqual(response.body.decode("utf-8"), "# Task Result\n\nhello")
+
+    def test_delete_task_api_removes_terminal_task_and_artifact(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            original_store = app_module.task_store
+            original_artifact_dir = app_module.ARTIFACT_DIR
+            store = FileTaskStore(root / "tasks.json")
+            app_module.task_store = store
+            app_module.ARTIFACT_DIR = root / "artifacts"
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            self.addCleanup(setattr, app_module, "ARTIFACT_DIR", original_artifact_dir)
+            task = store.create_task(mode="research", prompt="Delete me")
+            store.update_task(task.id, status="completed")
+            artifact = app_module.ARTIFACT_DIR / task.id / "result.md"
+            artifact.parent.mkdir(parents=True)
+            artifact.write_text("done", encoding="utf-8")
+
+            deleted = app_module.api_delete_task(task.id)
+
+        self.assertEqual(deleted, {"deleted": True, "task_id": task.id})
+        self.assertIsNone(store.get_task(task.id))
+        self.assertFalse(artifact.exists())
+
+    def test_delete_task_api_rejects_running_task(self) -> None:
+        with TemporaryDirectory() as tempdir:
+            original_store = app_module.task_store
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            app_module.task_store = store
+            self.addCleanup(setattr, app_module, "task_store", original_store)
+            task = store.create_task(mode="research", prompt="Keep me")
+
+            with self.assertRaises(app_module.HTTPException) as raised:
+                app_module.api_delete_task(task.id)
+            still_present = store.get_task(task.id)
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIsNotNone(still_present)
 
     def test_retry_api_requeues_failed_task_and_submits_worker(self) -> None:
         class FakeWorker:

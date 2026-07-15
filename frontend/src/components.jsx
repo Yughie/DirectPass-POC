@@ -42,7 +42,9 @@ const requestSteps = [
 export function TaskDashboardPage({
   mode,
   onCancelTask,
+  onDeleteTask,
   onModeChange,
+  onViewTaskArtifact,
   onPromptChange,
   onSelectTask,
   onSubmit,
@@ -119,12 +121,17 @@ export function TaskDashboardPage({
         </div>
       </section>
 
-      <TaskDetail task={selectedTask} onCancelTask={onCancelTask} />
+      <TaskDetail
+        task={selectedTask}
+        onCancelTask={onCancelTask}
+        onDeleteTask={onDeleteTask}
+        onViewTaskArtifact={onViewTaskArtifact}
+      />
     </section>
   );
 }
 
-function TaskDetail({ task, onCancelTask }) {
+function TaskDetail({ task, onCancelTask, onDeleteTask, onViewTaskArtifact }) {
   if (!task) {
     return (
       <section className={`${panelClass} grid place-items-center p-6`}>
@@ -136,6 +143,7 @@ function TaskDetail({ task, onCancelTask }) {
   const canCancel = ["queued", "running", "waiting_for_approval"].includes(
     task.status,
   );
+  const canDelete = ["completed", "failed", "cancelled"].includes(task.status);
 
   return (
     <section
@@ -151,14 +159,34 @@ function TaskDetail({ task, onCancelTask }) {
             {task.status}
           </h2>
         </div>
-        <button
-          className={secondaryButton}
-          type="button"
-          disabled={!canCancel}
-          onClick={() => onCancelTask(task.id)}
-        >
-          Cancel task
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={secondaryButton}
+            type="button"
+            disabled={!canCancel}
+            onClick={() => onCancelTask(task.id)}
+          >
+            Cancel task
+          </button>
+          {task.status === "completed" ? (
+            <button
+              className={secondaryButton}
+              type="button"
+              onClick={() => onViewTaskArtifact(task.id)}
+            >
+              View artifact
+            </button>
+          ) : null}
+          {canDelete ? (
+            <button
+              className={secondaryButton}
+              type="button"
+              onClick={() => onDeleteTask(task.id)}
+            >
+              Delete task
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <p className="rounded-lg bg-slate-50 p-3 leading-6 text-slate-700">

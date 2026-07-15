@@ -22,7 +22,7 @@ for import_path in (ROOT, SRC):
 
 try:
     import uvicorn
-    from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+    from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse
     from fastapi.responses import RedirectResponse
@@ -46,8 +46,19 @@ except ModuleNotFoundError:
 
     uvicorn = _UvicornModule()
 
+    class HTTPException(Exception):
+        def __init__(self, status_code: int, detail: str) -> None:
+            self.status_code = status_code
+            self.detail = detail
+
     class WebSocketDisconnect(Exception):
         pass
+
+    class Response:
+        def __init__(self, content: str = "", media_type: str | None = None, status_code: int = 200) -> None:
+            self.body = content.encode("utf-8")
+            self.media_type = media_type
+            self.status_code = status_code
 
     class CORSMiddleware:
         pass
@@ -137,6 +148,7 @@ from directpass_harness import (
     DurableTaskWorker,
     FileTaskStore,
     FilePkceTokenStore,
+    LocalSkillStore,
     ModelProvider,
     PkceStorageError,
     PinnedMemory,
@@ -152,6 +164,8 @@ RUNTIME_STATE_DIR = Path(os.environ.get("DIRECTPASS_STATE_DIR", ROOT / ".directp
 TOKEN_STORE = RUNTIME_STATE_DIR / "auth_tokens.json"
 TASK_STORE = RUNTIME_STATE_DIR / "directpass_tasks.json"
 CHAT_STORE = RUNTIME_STATE_DIR / "directpass_chat.sqlite3"
+SKILL_ROOT = ROOT / ".directpass" / "skills"
+ARTIFACT_DIR = RUNTIME_STATE_DIR.parent / "artifacts"
 DEFAULT_AUTHORIZATION_URL = "https://auth.openai.com/oauth/authorize"
 DEFAULT_TOKEN_URL = "https://auth.openai.com/oauth/token"
 DEFAULT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -171,14 +185,15 @@ TASK_MODE_INSTRUCTIONS = {
         "You are DirectPass Research, a long-running research assistant in a local "
         "harness. Break the question into visible steps, reason carefully from the "
         "available context, call out limitations, and end with a concise structured "
-        "report. Do not invent citations when no browsing/source tool is available."
+        "report. Durable tasks cannot execute local tools yet; answer from supplied "
+        "context only and state when repository inspection would be needed."
     ),
     "code": (
         "You are DirectPass Code, a code-generation assistant in a local harness. "
         "Inspect the provided request, propose a safe implementation path, describe "
         "files or commands that would be needed, and provide code-oriented guidance. "
-        "Do not claim filesystem edits or verification were performed unless tool "
-        "results prove it."
+        "Durable tasks cannot execute local tools yet; do not claim filesystem edits, "
+        "file inspection, or verification were performed."
     ),
 }
 LOCAL_TOOL_DEFINITIONS = [
@@ -243,16 +258,28 @@ class ChatGptTaskProvider:
         subject = task_subject(task)
         account_id = task_account_id(task)
         payload = task_request_payload(task)
-        yield from self.network_client.stream_user_request(
-            subject=subject,
-            account_id=account_id,
-            payload=payload,
-        )
+        try:
+            yield from self.network_client.stream_user_request(
+                subject=subject,
+                account_id=account_id,
+                payload=payload,
+            )
+        except CodexAPIError as exc:
+            if not exc.previous_response_id_unsupported or "previous_response_id" not in payload:
+                raise
+            payload = dict(payload)
+            payload.pop("previous_response_id", None)
+            yield from self.network_client.stream_user_request(
+                subject=subject,
+                account_id=account_id,
+                payload=payload,
+            )
 
 
+skill_store = LocalSkillStore(SKILL_ROOT)
 task_store = FileTaskStore(TASK_STORE)
 task_provider: ModelProvider = ChatGptTaskProvider(chat_network_client)
-task_worker = DurableTaskWorker(store=task_store, provider=task_provider)
+task_worker = DurableTaskWorker(store=task_store, provider=task_provider, artifact_dir=ARTIFACT_DIR)
 
 
 def active_chat_store() -> ChatPersistenceStore:
@@ -474,13 +501,17 @@ def task_account_id(task: TaskRecord) -> str | None:
 
 def task_request_payload(task: TaskRecord) -> dict[str, Any]:
     prompt = task_prompt(task)
+    instructions = TASK_MODE_INSTRUCTIONS[task.mode]
+    skill_id = task.context.get("skill_id")
+    if isinstance(skill_id, str) and skill_id:
+        skill = skill_store.get_skill(skill_id)
+        if skill is None:
+            raise ValueError(f"unknown skill_id: {skill_id}")
+        instructions = f"{instructions}\n\nSkill instructions ({skill.id}):\n{skill.instructions}"
     payload: dict[str, Any] = {
         "model": "gpt-5.5",
-        "instructions": TASK_MODE_INSTRUCTIONS[task.mode],
+        "instructions": instructions,
         "input": [user_input_item(prompt)],
-        "tools": LOCAL_TOOL_DEFINITIONS,
-        "tool_choice": "auto",
-        "parallel_tool_calls": True,
         "stream": True,
         "store": False,
     }

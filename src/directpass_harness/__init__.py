@@ -36,6 +36,10 @@ from directpass_harness.durable_tasks import (
     ToolExecutionResult,
     task_to_public_dict,
 )
+from directpass_harness.skills import (
+    LocalSkillStore,
+    Skill,
+)
 from directpass_harness.mcp_tools import (
     NativeMcpToolLoop,
     ToolCallProposal,
@@ -85,6 +89,7 @@ __all__ = [
     "FilePkceTokenStore",
     "JsonRpcError",
     "JsonRpcRequest",
+    "LocalSkillStore",
     "NativeMcpToolLoop",
     "NetworkTokenStore",
     "ModelProvider",
@@ -95,6 +100,7 @@ __all__ = [
     "RefreshingTokenVerifier",
     "RefreshTokenClient",
     "RefreshableTokenStore",
+    "Skill",
     "SseEvent",
     "StaticTokenVerifier",
     "TaskEvent",

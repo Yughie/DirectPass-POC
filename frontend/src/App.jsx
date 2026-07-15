@@ -198,6 +198,24 @@ function App() {
     await loadTasks(false);
   }
 
+  function handleViewTaskArtifact(taskId) {
+    window.open(`${apiOrigin}/api/tasks/${taskId}/artifact`, "_blank", "noopener");
+  }
+
+  async function handleDeleteTask(taskId) {
+    const response = await fetch(`${apiOrigin}/api/tasks/${taskId}`, { method: "DELETE" });
+    if (!response.ok) {
+      setTaskStatus("delete failed");
+      return;
+    }
+    setTasks((current) => {
+      const nextTasks = current.filter((task) => task.id !== taskId);
+      setSelectedTaskId((selected) => (selected === taskId ? nextTasks[0]?.id || null : selected));
+      return nextTasks;
+    });
+    setTaskStatus("deleted");
+  }
+
   async function loadChatSessions() {
     setSessionStatus("loading");
     try {
@@ -550,7 +568,9 @@ function App() {
           <TaskDashboardPage
             mode={taskMode}
             onCancelTask={handleCancelTask}
+            onDeleteTask={handleDeleteTask}
             onModeChange={setTaskMode}
+            onViewTaskArtifact={handleViewTaskArtifact}
             onPromptChange={setTaskPrompt}
             onSelectTask={setSelectedTaskId}
             onSubmit={handleTaskSubmit}

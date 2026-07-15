@@ -173,6 +173,9 @@ class TaskStore(Protocol):
     ) -> TaskRecord:
         """Append an event and refresh updated_at."""
 
+    def delete_task(self, task_id: str) -> TaskRecord | None:
+        """Delete a terminal task and return it if found."""
+
 
 class ModelProvider(Protocol):
     def stream_task(self, task: TaskRecord) -> Iterable[SseEvent]:
@@ -262,6 +265,18 @@ class FileTaskStore:
                 updated_at=event.created_at,
             )
             tasks[task_id] = task
+            self._write_tasks(tasks)
+            return task
+
+    def delete_task(self, task_id: str) -> TaskRecord | None:
+        with self._lock:
+            tasks = self._read_tasks()
+            task = tasks.get(task_id)
+            if task is None:
+                return None
+            if task.status not in TERMINAL_STATUSES:
+                raise ValueError(task_id)
+            del tasks[task_id]
             self._write_tasks(tasks)
             return task
 
@@ -358,9 +373,10 @@ class FileTaskStore:
 class DurableTaskWorker:
     """Runs durable tasks in one background lane."""
 
-    def __init__(self, *, store: FileTaskStore, provider: ModelProvider) -> None:
+    def __init__(self, *, store: FileTaskStore, provider: ModelProvider, artifact_dir: str | Path | None = None) -> None:
         self.store = store
         self.provider = provider
+        self.artifact_dir = Path(artifact_dir) if artifact_dir is not None else None
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="directpass-task")
         self._futures: dict[str, Future[None]] = {}
         self._lock = threading.Lock()
@@ -401,6 +417,7 @@ class DurableTaskWorker:
                     completed_answer: str | None = None
                     latest_response_id: str | None = None
                     output_started = False
+                    observed_events: list[dict[str, Any]] = []
                     for event in self.provider.stream_task(task):
                         current = self.store.get_task(task_id)
                         if current is None or current.cancel_requested or current.status == "cancelled":
@@ -417,6 +434,14 @@ class DurableTaskWorker:
                             )
                             return
                         payload = _json_payload(event)
+                        observed_events.append(
+                            {
+                                "event": event.event,
+                                "type": payload.get("type"),
+                                "keys": sorted(str(key) for key in payload.keys()),
+                            }
+                        )
+                        observed_events = observed_events[-10:]
                         delta = _extract_delta(event, payload)
                         if delta:
                             answer_parts.append(delta)
@@ -428,6 +453,8 @@ class DurableTaskWorker:
                                     message="Model output started.",
                                     data={"event": event.event},
                                 )
+                        else:
+                            completed_answer = _extract_done_output_text(event, payload) or completed_answer
                         response_id = _extract_response_id(payload)
                         if response_id and response_id != latest_response_id:
                             latest_response_id = response_id
@@ -441,11 +468,19 @@ class DurableTaskWorker:
                                 data={"response_id": response_id},
                             )
                     final_answer = "".join(answer_parts).strip() or completed_answer
-                    self.store.update_task(
+                    if not final_answer:
+                        self.store.append_event(
+                            task_id,
+                            event_type="model.no_output_captured",
+                            message="Model completed but no output text was captured.",
+                            data={"observed_events": observed_events},
+                        )
+                    saved = self.store.update_task(
                         task_id,
                         final_answer=final_answer,
                         previous_response_id=latest_response_id,
                     )
+                    self._write_artifact(saved)
                     self.store.append_event(
                         task_id,
                         event_type="task.completed",
@@ -482,6 +517,19 @@ class DurableTaskWorker:
         finally:
             with self._lock:
                 self._futures.pop(task_id, None)
+
+    def _write_artifact(self, task: TaskRecord) -> None:
+        if self.artifact_dir is None:
+            return
+        path = self.artifact_dir / task.id / "result.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        skill_id = task.context.get("skill_id")
+        skill_line = f"Skill ID: {skill_id}\n" if isinstance(skill_id, str) and skill_id else ""
+        final_answer = task.final_answer or "(No final answer captured.)"
+        path.write_text(
+            f"# Task Result\n\nTask ID: {task.id}\n{skill_line}\n{final_answer}\n",
+            encoding="utf-8",
+        )
 
 
 def task_to_public_dict(task: TaskRecord) -> dict[str, Any]:
@@ -538,11 +586,32 @@ def _json_payload(event: SseEvent) -> Mapping[str, Any]:
 
 def _extract_delta(event: SseEvent, payload: Mapping[str, Any]) -> str:
     if event.event != "response.output_text.delta" and payload.get("type") != "response.output_text.delta":
-        if isinstance(payload.get("text"), str):
-            return str(payload["text"])
         return ""
     delta = payload.get("delta")
     return delta if isinstance(delta, str) else ""
+
+
+def _extract_done_output_text(event: SseEvent, payload: Mapping[str, Any]) -> str:
+    if event.event == "response.output_text.done" or payload.get("type") == "response.output_text.done":
+        text = payload.get("text")
+        return text.strip() if isinstance(text, str) else ""
+    if "output" in event.event and event.event.endswith(".done"):
+        return _extract_text_fields(payload)
+    return ""
+
+
+def _extract_text_fields(value: Any) -> str:
+    if isinstance(value, dict):
+        parts = []
+        for key, child in value.items():
+            if key in {"text", "content"} and isinstance(child, str):
+                parts.append(child)
+            elif isinstance(child, (dict, list)):
+                parts.append(_extract_text_fields(child))
+        return "".join(parts).strip()
+    if isinstance(value, list):
+        return "".join(_extract_text_fields(item) for item in value).strip()
+    return ""
 
 
 def _extract_response_id(payload: Mapping[str, Any]) -> str | None:

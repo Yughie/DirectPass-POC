@@ -1,5 +1,9 @@
 """Durable task routes."""
 
+import shutil
+
+from fastapi import HTTPException
+
 
 def register(runtime) -> None:
     @runtime.app.post("/api/tasks")
@@ -9,6 +13,11 @@ def register(runtime) -> None:
         context = payload.get("context")
         if not isinstance(context, dict):
             context = {}
+        skill_id = payload.get("skill_id")
+        if isinstance(skill_id, str) and skill_id:
+            if runtime.skill_store.get_skill(skill_id) is None:
+                raise HTTPException(status_code=400, detail="unknown skill_id")
+            context["skill_id"] = skill_id
         subject, account_id = runtime.resolve_chat_identity(payload)
         context.setdefault("subject", subject)
         if account_id is not None:
@@ -40,6 +49,13 @@ def register(runtime) -> None:
             return {"error": "task not found", "task_id": task_id}
         return runtime.task_to_public_dict(task)
 
+    @runtime.app.get("/api/tasks/{task_id}/artifact")
+    def api_get_task_artifact(task_id: str) -> runtime.Response:
+        path = runtime.ARTIFACT_DIR / task_id / "result.md"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="artifact not found")
+        return runtime.Response(path.read_text(encoding="utf-8"), media_type="text/markdown")
+
     @runtime.app.post("/api/tasks/{task_id}/cancel")
     def api_cancel_task(task_id: str) -> dict[str, runtime.Any]:
         try:
@@ -47,6 +63,18 @@ def register(runtime) -> None:
         except KeyError:
             return {"error": "task not found", "task_id": task_id}
         return runtime.task_to_public_dict(task)
+
+    @runtime.app.delete("/api/tasks/{task_id}")
+    def api_delete_task(task_id: str) -> dict[str, runtime.Any]:
+        try:
+            task = runtime.task_store.delete_task(task_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="only terminal tasks can be deleted") from exc
+        if task is None:
+            raise HTTPException(status_code=404, detail="task not found")
+        if runtime.ARTIFACT_DIR is not None:
+            shutil.rmtree(runtime.ARTIFACT_DIR / task_id, ignore_errors=True)
+        return {"deleted": True, "task_id": task_id}
 
     @runtime.app.post("/api/tasks/{task_id}/retry")
     def api_retry_task(task_id: str) -> dict[str, runtime.Any]:
@@ -95,7 +123,9 @@ def register(runtime) -> None:
     runtime.api_create_task = api_create_task
     runtime.api_list_tasks = api_list_tasks
     runtime.api_get_task = api_get_task
+    runtime.api_get_task_artifact = api_get_task_artifact
     runtime.api_cancel_task = api_cancel_task
+    runtime.api_delete_task = api_delete_task
     runtime.api_retry_task = api_retry_task
     runtime.api_task_events = api_task_events
     runtime.task_event_stream_lines = task_event_stream_lines

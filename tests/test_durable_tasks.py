@@ -146,6 +146,79 @@ class DurableTaskTest(unittest.TestCase):
         self.assertIn("model.streaming", [event.type for event in completed.events])
         self.assertIn("task.completed", [event.type for event in completed.events])
 
+    def test_worker_writes_result_artifact_after_completion(self) -> None:
+        class FakeProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(event="response.output_text.delta", data='{"delta":"done"}')
+
+        with TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            store = FileTaskStore(root / "tasks.json")
+            task = store.create_task(
+                mode="research",
+                prompt="Status",
+                context={"skill_id": "project-status"},
+            )
+            worker = DurableTaskWorker(
+                store=store,
+                provider=FakeProvider(),
+                artifact_dir=root / "artifacts",
+            )
+            worker.submit(task.id)
+
+            completed = wait_for_terminal(store, task.id)
+            artifact = root / "artifacts" / task.id / "result.md"
+            artifact_text = artifact.read_text(encoding="utf-8")
+
+        self.assertEqual(completed.final_answer, "done")
+        self.assertEqual(
+            artifact_text,
+            f"# Task Result\n\nTask ID: {task.id}\nSkill ID: project-status\n\ndone\n",
+        )
+
+    def test_worker_uses_output_text_done_when_deltas_are_absent(self) -> None:
+        class DoneOnlyProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(
+                    event="response.output_text.done",
+                    data='{"type":"response.output_text.done","text":"final report"}',
+                )
+
+        with TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            store = FileTaskStore(root / "tasks.json")
+            task = store.create_task(mode="research", prompt="Write report")
+            worker = DurableTaskWorker(
+                store=store,
+                provider=DoneOnlyProvider(),
+                artifact_dir=root / "artifacts",
+            )
+            worker.submit(task.id)
+
+            completed = wait_for_terminal(store, task.id)
+            artifact_text = (root / "artifacts" / task.id / "result.md").read_text(encoding="utf-8")
+
+        self.assertEqual(completed.final_answer, "final report")
+        self.assertIn("final report", artifact_text)
+
+    def test_worker_uses_output_item_done_text_when_deltas_are_absent(self) -> None:
+        class DoneItemProvider:
+            def stream_task(self, task: TaskRecord):
+                yield SseEvent(
+                    event="response.output_item.done",
+                    data='{"type":"response.output_item.done","item":{"content":[{"text":"item report"}]}}',
+                )
+
+        with TemporaryDirectory() as tempdir:
+            store = FileTaskStore(Path(tempdir) / "tasks.json")
+            task = store.create_task(mode="research", prompt="Write report")
+            worker = DurableTaskWorker(store=store, provider=DoneItemProvider())
+            worker.submit(task.id)
+
+            completed = wait_for_terminal(store, task.id)
+
+        self.assertEqual(completed.final_answer, "item report")
+
     def test_worker_uses_completed_response_output_when_deltas_are_absent(self) -> None:
         class CompletedOnlyProvider:
             def stream_task(self, task: TaskRecord):

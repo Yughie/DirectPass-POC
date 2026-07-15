@@ -1,6 +1,6 @@
 """Route registration for the DirectPass FastAPI app."""
 
-from agent_harness.routes import auth, chat, memory, state, stream, tasks
+from agent_harness.routes import auth, chat, memory, skills, state, stream, tasks
 
 
 def register_routes(runtime) -> None:
@@ -8,5 +8,6 @@ def register_routes(runtime) -> None:
     auth.register(runtime)
     chat.register(runtime)
     memory.register(runtime)
+    skills.register(runtime)
     tasks.register(runtime)
     stream.register(runtime)
